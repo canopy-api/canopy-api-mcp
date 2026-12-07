@@ -8,14 +8,48 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- Updated jose, which verifies OAuth sign-in tokens, to 6.3.0. Sign-in behaves the same. A timeout while reading the Supabase signing keys is now reported as a timeout instead of a parse error; either way the server answers 503 and clients keep their token.
 - Updated xmcp and `@xmcp-dev/compiler` to 1.13.4. Building the server requires Node.js 22.12 or later.
+
+### Security
+
+- Updated xmcp to 1.13.4. That release validates the forwarded protocol and host before building discovery URLs for the Node HTTP server card and NestJS OAuth metadata: only `http` or `https` and a plain host are accepted, and other values fall back to the request URL. This deployment is the Cloudflare Worker, and its OAuth metadata is built from the request URL in the worker entry.
+
+## [3.1.0] - 2026-12-07
+
+### Changed
+
+- The five widgets (product, search, offers, best sellers, deals) now take their look from the host on MCP Apps clients, where the host describes one. They use the host's text, background and border colors, its sans-serif font and its focus-ring color, and they update when the host changes them. A host font that has to be downloaded only applies if the host allows its font origin in the widget's content security policy; otherwise the widgets keep the system font. A host that sends no styling gets the same built-in light and dark palettes as before.
+- Rating and result counts in the widgets are formatted for the host's locale (for example `49.280` in German) on MCP Apps clients and ChatGPT. Prices are unchanged: they are shown as Amazon formats them.
+- The widgets keep their content clear of the host's safe-area insets, such as a phone's home indicator.
+
+## [3.0.2] - 2026-12-07
+
+### Changed
+
+- Updated `@cloudflare/workers-types` to 5.20261203.1 so the installed types satisfy wrangler 4.171.1.
+
+### Fixed
+
+- Links in the five widgets (product, search, offers, best sellers, deals) now open through the host on MCP Apps clients such as Claude. The widgets send a `ui/open-link` request when the host advertises support for it. Before, they called `window.open` everywhere except ChatGPT, which fails silently when the host's iframe sandbox blocks popups.
+
+### Security
+
+- Updated wrangler to 4.171.1. Its miniflare runtime now uses ws 8.23.1, which fixes a memory-exhaustion denial of service in automatic pong responses ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)). This affects local development and tests (`wrangler dev`, miniflare), not the deployed Worker.
+
+## [3.0.1] - 2026-12-06
+
+### Changed
+
+- The search results and deals widgets (`search_amazon_products`, `get_amazon_deals`) show swipeable cards on phone-width screens. One card is in focus, the next one peeks in from the right, and each swipe moves one card. The edge fades are gone at that width.
+- On touch screens the same two widgets no longer show the ‹ › scroll buttons, and the search widget drops its header row when there is no result count to show.
+- Product images in the search results widget load at twice the displayed size, so they stay sharp on high-density screens. They used to load at a fixed 320px.
 - Updated wrangler to 4.166.0 for local development, tests, and deploys. It requires Node.js 22.12 or later, so `engines` is `>=22.12.0` and `.nvmrc` is `v22.23.5`.
 - Updated `@cloudflare/workers-types` to 5.20261123.1, the current 5.x release, so the installed types satisfy wrangler 4.166.0.
 - Wrangler no longer copies large multipart upload bodies when debug logs are off, so uploads of large static-asset batches use less memory.
 
 ### Security
 
-- Updated xmcp to 1.13.4. That release validates the forwarded protocol and host before building discovery URLs for the Node HTTP server card and NestJS OAuth metadata: only `http` or `https` and a plain host are accepted, and other values fall back to the request URL. This deployment is the Cloudflare Worker, and its OAuth metadata is built from the request URL in the worker entry.
 - Wrangler's HTTP client and the local Workers runtime now use undici 7.30.2. That release fixes cache poisoning, redirect credential handling, and Subresource Integrity checks in undici 7.30.1.
 
 ## [3.0.0] - 2026-11-09
@@ -100,7 +134,10 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.2...v3.1.0
+[3.0.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.1...v3.0.2
+[3.0.1]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v2.2.0...v3.0.0
 [2.2.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/canopy-api/canopy-api-mcp/releases/tag/v2.1.0

@@ -42,7 +42,7 @@ function card(result: SearchResult): string {
     : esc(result.title ?? "");
   return `
     <div class="card">
-      <div class="thumb">${imgHtml(result.mainImageUrl, result.title, 160)}</div>
+      <div class="thumb">${imgHtml(result.mainImageUrl, result.title, 240)}</div>
       <div class="title clamp2">${title}</div>
       <div class="small" style="min-height:17px">${starsHtml(result.rating, result.ratingsTotal, true)}</div>
       <div style="min-height:23px">${priceHtml(result.price)}</div>
@@ -63,7 +63,7 @@ function render(output: unknown): void {
   }
   const total = productResults?.pageInfo?.totalResults;
   const count = typeof total === "number" ? `<span class="small muted">${num(total)} results</span>` : "";
-  const header = `<div class="header">${count}${railNavHtml()}</div>`;
+  const header = `<div class="header${count ? "" : " nav-only"}">${count}${railNavHtml()}</div>`;
   root.innerHTML = `${header}<div class="rail">${results.map(card).join("")}</div>`;
   refreshRails(root);
 }

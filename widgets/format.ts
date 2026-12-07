@@ -18,16 +18,38 @@ export function esc(value: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
+/** Host-reported locale for number formatting; undefined = the iframe's default. */
+let locale: string | undefined;
+
+/**
+ * Use the host's locale (BCP 47, e.g. "de-DE") for number formatting. Tags the
+ * runtime doesn't recognize are ignored, since passing one to toLocaleString
+ * would throw.
+ */
+export function setLocale(tag: unknown): string | undefined {
+  if (typeof tag !== "string") return undefined;
+  try {
+    const supported = Intl.NumberFormat.supportedLocalesOf(tag.replace(/_/g, "-"))[0];
+    if (supported) locale = supported;
+    return supported;
+  } catch {
+    // Malformed tag: keep the current locale.
+    return undefined;
+  }
+}
+
 export function num(value: number | undefined): string {
-  return typeof value === "number" ? value.toLocaleString() : "";
+  return typeof value === "number" ? value.toLocaleString(locale) : "";
 }
 
 /** 49,280 → "49.3K" for tight layouts (search cards, bestseller rows). */
 export function compactNum(value: number | undefined): string {
   if (typeof value !== "number") return "";
-  if (value < 10_000) return value.toLocaleString();
-  if (value < 1_000_000) return `${(value / 1_000).toFixed(value < 100_000 ? 1 : 0)}K`;
-  return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value < 10_000) return value.toLocaleString(locale);
+  const digits = (n: number, fraction: number): string =>
+    n.toLocaleString(locale, { minimumFractionDigits: fraction, maximumFractionDigits: fraction });
+  if (value < 1_000_000) return `${digits(value / 1_000, value < 100_000 ? 1 : 0)}K`;
+  return `${digits(value / 1_000_000, 1)}M`;
 }
 
 export function priceText(price: Price | null | undefined): string {
@@ -89,13 +111,14 @@ export function couponText(label: string | null | undefined): string {
 /**
  * Amazon CDN image URLs accept size modifiers before the extension
  * (`…/images/I/<id>._AC_SX320_.jpg`). Request one at ~2× the displayed size so
- * thumbnails load fast and stay crisp on retina screens. Only rewrites bare
- * `…/images/I/<id>.<ext>` URLs; anything else is left untouched.
+ * thumbnails load fast and stay crisp on retina screens. Rewrites
+ * `…/images/I/<id>.<ext>` URLs, replacing a modifier that is already there
+ * (search results come back as `._AC_UL320_.`); anything else is left untouched.
  */
 function sizedUrl(url: string, displayPx?: number): string {
   if (!displayPx) return url;
   return url.replace(
-    /^(https:\/\/[^/]+\/images\/I\/[^._]+)\.(jpg|jpeg|png|webp)$/i,
+    /^(https:\/\/[^/]+\/images\/I\/[^._]+)(?:\._[^./]*_)?\.(jpg|jpeg|png|webp)$/i,
     `$1._AC_SX${displayPx * 2}_.$2`,
   );
 }
