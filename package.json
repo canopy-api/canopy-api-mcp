@@ -1,6 +1,6 @@
 {
   "name": "canopy-api-mcp",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "Canopy MCP server (xmcp + Cloudflare Workers)",
   "license": "MIT",
   "private": true,
@@ -15,7 +15,8 @@
     "deploy": "npm run build && wrangler deploy --env production",
     "delete": "wrangler delete",
     "generate": "openapi-typescript https://rest.canopyapi.co/api/v1/openapi.json --output src/types/api.d.ts",
-    "test": "npm run build && node --test \"test/*.test.mjs\""
+    "test": "npm run build && node --test \"test/*.test.mjs\"",
+    "check:states": "TLA_VERSION=0.0.11 node scripts/check-states.mjs widgets/lifecycle.model.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",

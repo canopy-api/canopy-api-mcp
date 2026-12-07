@@ -1,6 +1,6 @@
 // Deals grid widget for get_amazon_deals.
 import { boot, refreshRails, wireLinks, wireRails } from "./bridge";
-import { esc, imgHtml, priceHtml, railNavHtml, skeletonHtml, emptyState, failedLoad, type Price } from "./format";
+import { esc, imgHtml, priceHtml, railNavHtml, skeletonHtml, emptyState, failedLoad, type Price, present } from "./format";
 
 interface Deal {
   title?: string;
@@ -20,6 +20,8 @@ interface Deal {
 interface DealsOutput {
   data?: { amazonDeals?: { productResults?: { results?: Deal[] } } };
 }
+
+const LOAD_ERROR = "Couldn’t load deals from Amazon. Try again in a moment.";
 
 const root = document.getElementById("root")!;
 wireLinks(root);
@@ -51,10 +53,10 @@ function dealCard(deal: Deal): string {
 
 function render(output: unknown): void {
   if (failedLoad(output, "amazonDeals")) {
-    root.innerHTML = emptyState("Couldn’t load deals from Amazon. Try again in a moment.");
+    root.innerHTML = emptyState(LOAD_ERROR);
     return;
   }
-  const deals = (output as DealsOutput)?.data?.amazonDeals?.productResults?.results ?? [];
+  const deals = present((output as DealsOutput)?.data?.amazonDeals?.productResults?.results);
   if (deals.length === 0) {
     root.innerHTML = emptyState("No deals found on this page.");
     return;
@@ -65,4 +67,4 @@ function render(output: unknown): void {
   refreshRails(root);
 }
 
-boot(render);
+boot(root, render, LOAD_ERROR);

@@ -1,6 +1,6 @@
 // Ranked best sellers widget for get_amazon_bestsellers.
 import { boot, wireLinks } from "./bridge";
-import { cappedTitle, esc, imgHtml, priceHtml, skeletonHtml, starsHtml, emptyState, failedLoad, type Price } from "./format";
+import { cappedTitle, esc, imgHtml, priceHtml, skeletonHtml, starsHtml, emptyState, failedLoad, type Price, present } from "./format";
 
 interface BestSeller {
   title?: string;
@@ -21,6 +21,8 @@ interface BestSellersOutput {
     };
   };
 }
+
+const LOAD_ERROR = "Couldn’t load best sellers from Amazon. Try again in a moment.";
 
 const root = document.getElementById("root")!;
 wireLinks(root);
@@ -47,11 +49,11 @@ function rankedRow(product: BestSeller, index: number): string {
 
 function render(output: unknown): void {
   if (failedLoad(output, "amazonBestSellers")) {
-    root.innerHTML = emptyState("Couldn’t load best sellers from Amazon. Try again in a moment.");
+    root.innerHTML = emptyState(LOAD_ERROR);
     return;
   }
   const bestSellers = (output as BestSellersOutput)?.data?.amazonBestSellers;
-  const results = bestSellers?.productResults?.results ?? [];
+  const results = present(bestSellers?.productResults?.results);
   if (results.length === 0) {
     root.innerHTML = emptyState("No best sellers found for this category.");
     return;
@@ -64,4 +66,4 @@ function render(output: unknown): void {
     <div class="rows">${results.slice(0, 10).map(rankedRow).join("")}</div>`;
 }
 
-boot(render);
+boot(root, render, LOAD_ERROR);

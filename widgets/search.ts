@@ -1,6 +1,6 @@
 // Search results carousel widget for search_amazon_products.
 import { boot, refreshRails, wireLinks, wireRails } from "./bridge";
-import { couponText, esc, imgHtml, num, priceHtml, railNavHtml, skeletonHtml, starsHtml, emptyState, failedLoad, type Price } from "./format";
+import { couponText, esc, imgHtml, num, priceHtml, railNavHtml, skeletonHtml, starsHtml, emptyState, failedLoad, type Price, present } from "./format";
 
 interface SearchResult {
   title?: string;
@@ -25,6 +25,8 @@ interface SearchOutput {
     };
   };
 }
+
+const LOAD_ERROR = "Couldn’t load search results from Amazon. Try again in a moment.";
 
 const root = document.getElementById("root")!;
 wireLinks(root);
@@ -52,11 +54,11 @@ function card(result: SearchResult): string {
 
 function render(output: unknown): void {
   if (failedLoad(output, "amazonProductSearchResults")) {
-    root.innerHTML = emptyState("Couldn’t load search results from Amazon. Try again in a moment.");
+    root.innerHTML = emptyState(LOAD_ERROR);
     return;
   }
   const productResults = (output as SearchOutput)?.data?.amazonProductSearchResults?.productResults;
-  const results = productResults?.results ?? [];
+  const results = present(productResults?.results);
   if (results.length === 0) {
     root.innerHTML = emptyState("No products matched this search.");
     return;
@@ -68,4 +70,4 @@ function render(output: unknown): void {
   refreshRails(root);
 }
 
-boot(render);
+boot(root, render, LOAD_ERROR);

@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [3.0.2] - 2026-12-06
+
+### Fixed
+
+- The product, search, offers, best sellers, and deals widgets no longer stay on the loading skeleton forever when the tool call fails. In MCP Apps hosts (such as Claude), a tool error now shows the widget's "Couldn't load … Try again in a moment." message, and a cancelled call shows "Cancelled.".
+- The same widgets show the load error, instead of the skeleton, when the host rejects the widget's `ui/initialize` handshake or the result can't be rendered.
+- The search, deals, best sellers, and offers widgets skip empty (`null`) entries in a result list and render the rest. Before, one empty entry left the whole widget on the skeleton.
+
 ## [3.0.1] - 2026-12-06
 
 ### Changed
@@ -103,7 +111,8 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.2...HEAD
+[3.0.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.1...v3.0.2
 [3.0.1]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v2.2.0...v3.0.0
 [2.2.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v2.1.0...v2.2.0
