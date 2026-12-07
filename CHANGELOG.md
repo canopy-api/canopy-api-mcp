@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Updated jose, which verifies OAuth sign-in tokens, to 6.3.0. Sign-in behaves the same. A timeout while reading the Supabase signing keys is now reported as a timeout instead of a parse error; either way the server answers 503 and clients keep their token.
+
 ## [3.1.0] - 2026-12-07
 
 ### Changed
