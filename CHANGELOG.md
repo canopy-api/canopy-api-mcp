@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format is based on
 ### Changed
 
 - Updated jose, which verifies OAuth sign-in tokens, to 6.3.0. Sign-in behaves the same. A timeout while reading the Supabase signing keys is now reported as a timeout instead of a parse error; either way the server answers 503 and clients keep their token.
+- Updated xmcp and `@xmcp-dev/compiler` to 1.13.4. Building the server requires Node.js 22.12 or later.
+
+### Security
+
+- Updated xmcp to 1.13.4. That release validates the forwarded protocol and host before building discovery URLs for the Node HTTP server card and NestJS OAuth metadata: only `http` or `https` and a plain host are accepted, and other values fall back to the request URL. This deployment is the Cloudflare Worker, and its OAuth metadata is built from the request URL in the worker entry.
 
 ## [3.1.0] - 2026-12-07
 
