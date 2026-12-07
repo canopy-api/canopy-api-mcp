@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [3.1.2] - 2026-12-07
+
+### Fixed
+
+- The product, search, offers, and best sellers widgets now reformat the numbers they already show (rating counts, the search result count, and seller rating counts) when the host changes its locale after the widget has rendered. Before, numbers kept the format of the locale in effect at render time until the tool ran again. This applies on MCP Apps hosts (such as Claude), which announce the change with `ui/notifications/host-context-changed`, and in ChatGPT. Only the numbers change: a search carousel keeps its scroll position and the product card keeps its expanded highlights.
+
 ## [3.1.1] - 2026-12-07
 
 ### Changed
@@ -142,7 +148,8 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.1...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.2...HEAD
+[3.1.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.1...v3.1.2
 [3.1.1]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.2...v3.1.0
 [3.0.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.1...v3.0.2

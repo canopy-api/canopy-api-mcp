@@ -1,6 +1,6 @@
 // Seller offers / Buy Box widget for get_amazon_product_offers.
 import { boot, wireLinks } from "./bridge";
-import { esc, priceText, priceHtml, emptyState, failedLoad, num, skeletonHtml, type Price, present } from "./format";
+import { esc, priceText, priceHtml, emptyState, failedLoad, numHtml, skeletonHtml, type Price, present } from "./format";
 
 interface Offer {
   price?: Price | null;
@@ -72,7 +72,7 @@ function offerRow(offer: Offer): string {
   const sellerStats =
     typeof seller?.ratingsPercentagePositive === "number"
       ? `<span class="small muted">${seller.ratingsPercentagePositive}% positive${
-          typeof seller.ratingsTotal === "number" ? ` · ${num(seller.ratingsTotal)} ratings` : ""
+          typeof seller.ratingsTotal === "number" ? ` · ${numHtml(seller.ratingsTotal)} ratings` : ""
         }</span>`
       : "";
   const chips: string[] = [];

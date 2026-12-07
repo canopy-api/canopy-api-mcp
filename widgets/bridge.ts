@@ -1,7 +1,7 @@
 // Host bridge shared by all widgets. Supports the ChatGPT Apps runtime
 // (window.openai globals) and falls back to the open MCP Apps JSON-RPC
 // postMessage bridge for other hosts.
-import { emptyState, setLocale } from "./format";
+import { currentLocale, emptyState, relocalizeNumbers, setLocale } from "./format";
 import { initialState, transition, type WidgetEvent, type WidgetState } from "./lifecycle";
 
 type OpenAiGlobals = {
@@ -103,14 +103,18 @@ function applySafeArea(insets: unknown): void {
 /**
  * Apply a (possibly partial) host context: theme, style variables, fonts,
  * locale and safe-area insets. Fields the host left out are left as they are.
+ * Returns true when the number-formatting locale changed; everything else is
+ * CSS-only and needs no redraw.
  */
-function applyHostContext(context: HostContext): void {
+function applyHostContext(context: HostContext): boolean {
   applyTheme(context.theme);
   applyStyleVariables(context.styles?.variables);
   applyFonts(context.styles?.css?.fonts);
   applySafeArea(context.safeAreaInsets);
+  const before = currentLocale();
   const locale = setLocale(context.locale);
   if (locale) document.documentElement.lang = locale;
+  return locale !== undefined && locale !== before;
 }
 
 /** The ChatGPT globals that correspond to host-context fields. */
@@ -147,14 +151,27 @@ export function boot(
     }
   };
 
+  // A locale that arrives or changes after the render reformats the numbers
+  // already on screen, in place. It never calls renderOutput again: the widget
+  // keeps its own call's output (see "first result wins" in lifecycle.ts), and
+  // a carousel keeps its scroll position. `resized` runs after the text changed.
+  // Before the result is shown there are no numbers yet, and the first render
+  // reads the new locale by itself.
+  const applyContext = (context: HostContext, resized?: () => void): void => {
+    if (!applyHostContext(context) || state.status !== "shown") return;
+    relocalizeNumbers(root);
+    refreshRails(root);
+    resized?.();
+  };
+
   const host = openai();
   if (host) {
-    applyHostContext(openaiContext(host));
+    applyContext(openaiContext(host));
     if (host.toolOutput != null) send({ type: "output", output: host.toolOutput });
     window.addEventListener("openai:set_globals", (event) => {
       const globals = (event as CustomEvent<{ globals?: OpenAiGlobals }>).detail?.globals;
       if (!globals) return;
-      applyHostContext(openaiContext(globals));
+      applyContext(openaiContext(globals));
       if (globals.toolOutput != null) send({ type: "output", output: globals.toolOutput });
     });
     return;
@@ -191,7 +208,7 @@ export function boot(
         if (data.error != null) send({ type: "initFailed" });
         return;
       }
-      applyHostContext(contextOf(data.result));
+      applyContext(contextOf(data.result));
       const capabilities = (data.result as { hostCapabilities?: { openLinks?: unknown } }).hostCapabilities;
       hostOpensLinks = capabilities?.openLinks != null && capabilities.openLinks !== false;
       post({ method: "ui/notifications/initialized", params: {} });
@@ -216,7 +233,8 @@ export function boot(
     }
     // Later changes (theme switch, new style variables) arrive as a partial context.
     if (data.method === "ui/notifications/host-context-changed") {
-      applyHostContext(contextOf(data.params));
+      // A locale change can rewrap a line of numbers, so report the height again.
+      applyContext(contextOf(data.params), reportSize);
     }
   });
   // Report content height so hosts size the iframe to fit instead of leaving
