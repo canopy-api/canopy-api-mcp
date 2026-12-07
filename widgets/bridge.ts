@@ -91,7 +91,7 @@ export function boot(renderOutput: (output: unknown) => void): void {
     if (data.id === INIT_ID && data.result != null) {
       applyTheme(themeOf(data.result));
       const capabilities = (data.result as { hostCapabilities?: { openLinks?: unknown } }).hostCapabilities;
-      hostOpensLinks = capabilities?.openLinks != null;
+      hostOpensLinks = capabilities?.openLinks != null && capabilities.openLinks !== false;
       post({ method: "ui/notifications/initialized", params: {} });
       // Hosts may drop size reports sent before the handshake completes (the
       // skeleton's first report), leaving a default-height iframe that scrolls.

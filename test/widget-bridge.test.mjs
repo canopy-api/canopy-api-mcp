@@ -1,10 +1,10 @@
 // Unit tests for the widget host bridge (widgets/bridge.ts), run against a
 // stubbed iframe environment: a fake parent frame records what the widget
 // posts and replays host messages to it.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -16,7 +16,9 @@ const bundle = await build({
   format: "esm",
   write: false,
 });
-const bundlePath = join(mkdtempSync(join(tmpdir(), "widget-bridge-")), "bridge.mjs");
+const bundleDir = mkdtempSync(join(tmpdir(), "widget-bridge-"));
+after(() => rmSync(bundleDir, { recursive: true, force: true }));
+const bundlePath = join(bundleDir, "bridge.mjs");
 writeFileSync(bundlePath, bundle.outputFiles[0].text);
 
 let instance = 0;
