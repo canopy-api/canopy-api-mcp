@@ -1,6 +1,6 @@
 // Seller offers / Buy Box widget for get_amazon_product_offers.
 import { boot, wireLinks } from "./bridge";
-import { esc, priceText, priceHtml, emptyState, failedLoad, num, skeletonHtml, type Price } from "./format";
+import { esc, priceText, priceHtml, emptyState, failedLoad, num, skeletonHtml, type Price, present } from "./format";
 
 interface Offer {
   price?: Price | null;
@@ -25,6 +25,8 @@ interface Offer {
 interface OffersOutput {
   data?: { amazonProduct?: { offersPaginated?: { offers?: Offer[] } | null } };
 }
+
+const LOAD_ERROR = "Couldn’t load offers from Amazon. Try again in a moment.";
 
 const root = document.getElementById("root")!;
 wireLinks(root);
@@ -92,10 +94,10 @@ function offerRow(offer: Offer): string {
 
 function render(output: unknown): void {
   if (failedLoad(output, "amazonProduct")) {
-    root.innerHTML = emptyState("Couldn’t load offers from Amazon. Try again in a moment.");
+    root.innerHTML = emptyState(LOAD_ERROR);
     return;
   }
-  const offers = (output as OffersOutput)?.data?.amazonProduct?.offersPaginated?.offers ?? [];
+  const offers = present((output as OffersOutput)?.data?.amazonProduct?.offersPaginated?.offers);
   if (offers.length === 0) {
     root.innerHTML = emptyState("No offers found for this product.");
     return;
@@ -113,4 +115,4 @@ function render(output: unknown): void {
     <div class="rows">${sorted.map(offerRow).join("")}</div>`;
 }
 
-boot(render);
+boot(root, render, LOAD_ERROR);

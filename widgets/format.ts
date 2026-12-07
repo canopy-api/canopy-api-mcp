@@ -186,6 +186,15 @@ export function failedLoad(output: unknown, key: string): boolean {
   return obj?.data?.[key] == null || (Array.isArray(obj?.errors) && obj.errors.length > 0);
 }
 
+/**
+ * Drop null entries from a result list. The API client strips null object
+ * properties but keeps null array elements (to preserve indices), and the
+ * card renderers dereference each entry.
+ */
+export function present<T>(items: ReadonlyArray<T | null | undefined> | undefined): T[] {
+  return (items ?? []).filter((item): item is T => item != null);
+}
+
 export function emptyState(message: string): string {
   return `<div class="empty">${esc(message)}</div>`;
 }

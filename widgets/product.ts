@@ -1,6 +1,6 @@
 // Product card widget for get_amazon_product.
 import { boot, wireLinks } from "./bridge";
-import { bulletHtml, couponText, esc, imgHtml, priceHtml, skeletonHtml, starsHtml, emptyState, failedLoad, type Price } from "./format";
+import { bulletHtml, couponText, esc, imgHtml, priceHtml, skeletonHtml, starsHtml, emptyState, failedLoad, type Price, present } from "./format";
 
 interface Product {
   title?: string;
@@ -21,6 +21,8 @@ interface Product {
 
 const BULLETS_SHOWN = 4;
 
+const LOAD_ERROR = "Couldn’t load this product from Amazon. Try again in a moment.";
+
 const root = document.getElementById("root")!;
 wireLinks(root);
 root.innerHTML = skeletonHtml("hero");
@@ -37,7 +39,7 @@ root.addEventListener("click", (event) => {
 
 function render(output: unknown): void {
   if (failedLoad(output, "amazonProduct")) {
-    root.innerHTML = emptyState("Couldn’t load this product from Amazon. Try again in a moment.");
+    root.innerHTML = emptyState(LOAD_ERROR);
     return;
   }
   const product = (output as { data?: { amazonProduct?: Product } })?.data?.amazonProduct;
@@ -56,7 +58,7 @@ function render(output: unknown): void {
   else if (product.isInStock) availability.push(`<span class="in-stock">In stock</span>`);
   if (product.seller?.name) availability.push(`Sold by ${esc(product.seller.name)}`);
 
-  const allBullets = product.featureBullets ?? [];
+  const allBullets = present(product.featureBullets);
   const bullets = allBullets.slice(0, 8).map(bulletHtml).join("");
   const hidden = Math.min(allBullets.length, 8) - BULLETS_SHOWN;
   const title = esc(product.title ?? "Amazon product");
@@ -89,4 +91,4 @@ function render(output: unknown): void {
     }`;
 }
 
-boot(render);
+boot(root, render, LOAD_ERROR);

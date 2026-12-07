@@ -1,8 +1,8 @@
 // Host bridge shared by all widgets. Supports the ChatGPT Apps runtime
 // (window.openai globals) and falls back to the open MCP Apps JSON-RPC
 // postMessage bridge for other hosts.
-
-import { setLocale } from "./format";
+import { emptyState, setLocale } from "./format";
+import { initialState, transition, type WidgetEvent, type WidgetState } from "./lifecycle";
 
 type OpenAiGlobals = {
   toolOutput?: unknown;
@@ -119,29 +119,43 @@ function openaiContext(globals: OpenAiGlobals): HostContext {
 }
 
 /**
- * Boot the widget: call `renderOutput` once with the tool's structuredContent
- * as soon as it is available.
+ * Boot the widget: translate host messages into lifecycle events (lifecycle.ts)
+ * and run the side effect for each new state. `renderOutput` draws the tool's
+ * structuredContent; a failure shows `loadError` (or a cancellation notice) in
+ * `root`.
  */
-export function boot(renderOutput: (output: unknown) => void): void {
-  // Each widget instance belongs to exactly one tool call, so render only the
-  // first result delivered. ChatGPT can broadcast a later call's toolOutput
-  // (e.g. a second get_amazon_deals in the same turn) to earlier widgets via
-  // openai:set_globals, which made cards pop into an already-rendered rail.
-  let rendered = false;
-  const render = (output: unknown): void => {
-    if (rendered) return;
-    rendered = true;
-    renderOutput(output);
+export function boot(
+  root: HTMLElement,
+  renderOutput: (output: unknown) => void,
+  loadError: string,
+): void {
+  // The only place the lifecycle state is written.
+  let state: WidgetState = initialState;
+  const send = (event: WidgetEvent): void => {
+    const next = transition(state, event);
+    if (next === state) return;
+    state = next;
+    if (next.status === "shown") {
+      try {
+        renderOutput(next.output);
+      } catch (error) {
+        console.error("[canopy widget] render failed:", error);
+        send({ type: "renderFailed" });
+      }
+    } else if (next.status === "failed") {
+      root.innerHTML = emptyState(next.reason === "cancelled" ? "Cancelled." : loadError);
+    }
   };
+
   const host = openai();
   if (host) {
     applyHostContext(openaiContext(host));
-    if (host.toolOutput != null) render(host.toolOutput);
+    if (host.toolOutput != null) send({ type: "output", output: host.toolOutput });
     window.addEventListener("openai:set_globals", (event) => {
       const globals = (event as CustomEvent<{ globals?: OpenAiGlobals }>).detail?.globals;
       if (!globals) return;
       applyHostContext(openaiContext(globals));
-      if (globals.toolOutput != null) render(globals.toolOutput);
+      if (globals.toolOutput != null) send({ type: "output", output: globals.toolOutput });
     });
     return;
   }
@@ -152,6 +166,12 @@ export function boot(renderOutput: (output: unknown) => void): void {
     const obj = value as Record<string, unknown>;
     return obj.structuredContent ?? (obj.result as Record<string, unknown> | undefined)?.structuredContent;
   };
+  // Same two shapes as extract(): the result itself, or nested under `result`.
+  const isError = (value: unknown): boolean => {
+    if (value == null || typeof value !== "object") return false;
+    const obj = value as { isError?: unknown; result?: { isError?: unknown } | null };
+    return obj.isError === true || obj.result?.isError === true;
+  };
   let lastHeight = 0;
   const reportSize = (force = false): void => {
     const height = Math.ceil(document.documentElement.scrollHeight);
@@ -161,9 +181,16 @@ export function boot(renderOutput: (output: unknown) => void): void {
   };
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent) return;
-    const data = event.data as { id?: number; result?: unknown; method?: string; params?: unknown } | undefined;
+    const data = event.data as
+      | { id?: number; result?: unknown; error?: unknown; method?: string; params?: unknown }
+      | undefined;
     if (!data) return;
-    if (data.id === INIT_ID && data.result != null) {
+    if (data.id === INIT_ID) {
+      if (data.result == null) {
+        // The host rejected the handshake; per spec it won't send the result.
+        if (data.error != null) send({ type: "initFailed" });
+        return;
+      }
       applyHostContext(contextOf(data.result));
       const capabilities = (data.result as { hostCapabilities?: { openLinks?: unknown } }).hostCapabilities;
       hostOpensLinks = capabilities?.openLinks != null && capabilities.openLinks !== false;
@@ -171,14 +198,20 @@ export function boot(renderOutput: (output: unknown) => void): void {
       // Hosts may drop size reports sent before the handshake completes (the
       // skeleton's first report), leaving a default-height iframe that scrolls.
       reportSize(true);
-      const initial =
-        extract((data.result as Record<string, unknown>).toolResult) ?? extract(data.result);
-      if (initial != null) render(initial);
+      const toolResult = (data.result as Record<string, unknown>).toolResult;
+      const initial = extract(toolResult) ?? extract(data.result);
+      if (initial != null) send({ type: "output", output: initial });
+      else if (isError(toolResult) || isError(data.result)) send({ type: "toolError" });
       return;
     }
     if (data.method === "ui/notifications/tool-result") {
       const output = extract(data.params);
-      if (output != null) render(output);
+      if (output != null) send({ type: "output", output });
+      else if (isError(data.params)) send({ type: "toolError" });
+      return;
+    }
+    if (data.method === "ui/notifications/tool-cancelled") {
+      send({ type: "cancelled" });
       return;
     }
     // Later changes (theme switch, new style variables) arrive as a partial context.

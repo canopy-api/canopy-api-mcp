@@ -61,7 +61,7 @@ async function loadBridge({ openai } = {}) {
 /** Boot the widget and complete the MCP Apps handshake with the given capabilities. */
 async function bootWithHost(hostCapabilities, hostContext) {
   const env = await loadBridge();
-  env.bridge.boot(() => {});
+  env.bridge.boot({ innerHTML: "" }, () => {}, "Could not load.");
   const init = env.posted.find((msg) => msg.method === "ui/initialize");
   assert.ok(init, "widget sends ui/initialize");
   env.fromHost({ jsonrpc: "2.0", id: init.id, result: { protocolVersion: "2026-01-26", hostCapabilities, hostContext } });
@@ -96,7 +96,7 @@ test("openLink falls back to window.open when the host does not advertise openLi
 
 test("openLink falls back to window.open before the handshake completes", async () => {
   const { bridge, posted, opened } = await loadBridge();
-  bridge.boot(() => {});
+  bridge.boot({ innerHTML: "" }, () => {}, "Could not load.");
   bridge.openLink("https://www.amazon.com/dp/B0TEST");
   assert.equal(posted.some((msg) => msg.method === "ui/open-link"), false);
   assert.deepEqual(opened, ["https://www.amazon.com/dp/B0TEST"]);
@@ -107,7 +107,7 @@ test("openLink uses ChatGPT's openExternal when window.openai provides it", asyn
   const { bridge, posted, opened } = await loadBridge({
     openai: { openExternal: (opts) => external.push(opts) },
   });
-  bridge.boot(() => {});
+  bridge.boot({ innerHTML: "" }, () => {}, "Could not load.");
   bridge.openLink("https://www.amazon.com/dp/B0TEST");
   assert.deepEqual(external, [{ href: "https://www.amazon.com/dp/B0TEST" }]);
   assert.deepEqual(posted, []);
@@ -173,7 +173,7 @@ test("ChatGPT globals supply theme, locale and safe area", async () => {
   const { bridge, vars, html, dispatch } = await loadBridge({
     openai: { theme: "dark", locale: "fr-FR", safeArea: { insets: { top: 0, right: 0, bottom: 34, left: 0 } } },
   });
-  bridge.boot(() => {});
+  bridge.boot({ innerHTML: "" }, () => {}, "Could not load.");
   assert.equal(html.dataset.theme, "dark");
   assert.equal(html.lang, "fr-FR");
   assert.equal(vars["--safe-bottom"], "34px");
