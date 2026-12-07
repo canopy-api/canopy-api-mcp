@@ -66,8 +66,12 @@ function contextOf(value: unknown): HostContext {
  */
 function applyStyleVariables(variables: unknown): void {
   if (variables == null || typeof variables !== "object") return;
+  // A light-dark() value the engine can't parse would make the variable invalid
+  // at computed-value time, and var()'s fallback would not kick in. Skip those
+  // so older WebViews keep the built-in palette.
+  const lightDark = typeof CSS === "undefined" || CSS.supports("color", "light-dark(#000, #fff)");
   for (const [name, value] of Object.entries(variables)) {
-    if (typeof value === "string" && /^--[a-z0-9-]+$/.test(name)) {
+    if (typeof value === "string" && /^--[a-z0-9-]+$/.test(name) && (lightDark || !value.includes("light-dark("))) {
       document.documentElement.style.setProperty(name, value);
     }
   }
@@ -90,7 +94,7 @@ function applySafeArea(insets: unknown): void {
   if (insets == null || typeof insets !== "object") return;
   for (const side of ["top", "right", "bottom", "left"] as const) {
     const px = (insets as Record<string, unknown>)[side];
-    if (typeof px === "number" && px >= 0) {
+    if (typeof px === "number" && Number.isFinite(px) && px >= 0) {
       document.documentElement.style.setProperty(`--safe-${side}`, `${px}px`);
     }
   }
@@ -105,10 +109,8 @@ function applyHostContext(context: HostContext): void {
   applyStyleVariables(context.styles?.variables);
   applyFonts(context.styles?.css?.fonts);
   applySafeArea(context.safeAreaInsets);
-  if (typeof context.locale === "string") {
-    setLocale(context.locale);
-    document.documentElement.lang = context.locale;
-  }
+  const locale = setLocale(context.locale);
+  if (locale) document.documentElement.lang = locale;
 }
 
 /** The ChatGPT globals that correspond to host-context fields. */

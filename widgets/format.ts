@@ -26,12 +26,15 @@ let locale: string | undefined;
  * runtime doesn't recognize are ignored, since passing one to toLocaleString
  * would throw.
  */
-export function setLocale(tag: unknown): void {
-  if (typeof tag !== "string") return;
+export function setLocale(tag: unknown): string | undefined {
+  if (typeof tag !== "string") return undefined;
   try {
-    locale = Intl.NumberFormat.supportedLocalesOf(tag.replace(/_/g, "-"))[0] ?? locale;
+    const supported = Intl.NumberFormat.supportedLocalesOf(tag.replace(/_/g, "-"))[0];
+    if (supported) locale = supported;
+    return supported;
   } catch {
     // Malformed tag: keep the current locale.
+    return undefined;
   }
 }
 
@@ -43,8 +46,10 @@ export function num(value: number | undefined): string {
 export function compactNum(value: number | undefined): string {
   if (typeof value !== "number") return "";
   if (value < 10_000) return value.toLocaleString(locale);
-  if (value < 1_000_000) return `${(value / 1_000).toFixed(value < 100_000 ? 1 : 0)}K`;
-  return `${(value / 1_000_000).toFixed(1)}M`;
+  const digits = (n: number, fraction: number): string =>
+    n.toLocaleString(locale, { minimumFractionDigits: fraction, maximumFractionDigits: fraction });
+  if (value < 1_000_000) return `${digits(value / 1_000, value < 100_000 ? 1 : 0)}K`;
+  return `${digits(value / 1_000_000, 1)}M`;
 }
 
 export function priceText(price: Price | null | undefined): string {
