@@ -42,7 +42,7 @@ function dealCard(deal: Deal): string {
       : "";
   return `
     <div class="card">
-      <div class="thumb">${imgHtml(deal.mainImageUrl, deal.title, 160)}${off}</div>
+      <div class="thumb">${imgHtml(deal.mainImageUrl, deal.title, 240)}${off}</div>
       ${kind}
       <div class="title clamp2">${title}</div>
       <div class="foot">${priceHtml(current, was)}</div>

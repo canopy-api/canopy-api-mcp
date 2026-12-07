@@ -6,8 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-06
+
 ### Changed
 
+- The search results and deals widgets (`search_amazon_products`, `get_amazon_deals`) show swipeable cards on phone-width screens. One card is in focus, the next one peeks in from the right, and each swipe moves one card. The edge fades are gone at that width.
+- On touch screens the same two widgets no longer show the ‹ › scroll buttons, and the search widget drops its header row when there is no result count to show.
+- Product images in the search results widget load at twice the displayed size, so they stay sharp on high-density screens. They used to load at a fixed 320px.
 - Updated wrangler to 4.166.0 for local development, tests, and deploys. It requires Node.js 22.12 or later, so `engines` is `>=22.12.0` and `.nvmrc` is `v22.23.5`.
 - Updated `@cloudflare/workers-types` to 5.20261123.1, the current 5.x release, so the installed types satisfy wrangler 4.166.0.
 - Wrangler no longer copies large multipart upload bodies when debug logs are off, so uploads of large static-asset batches use less memory.
@@ -98,7 +103,8 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v2.2.0...v3.0.0
 [2.2.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/canopy-api/canopy-api-mcp/releases/tag/v2.1.0
