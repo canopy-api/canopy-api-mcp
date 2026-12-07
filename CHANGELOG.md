@@ -6,9 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [3.0.2] - 2026-12-07
+
 ### Changed
 
 - Updated `@cloudflare/workers-types` to 5.20261203.1 so the installed types satisfy wrangler 4.171.1.
+
+### Fixed
+
+- Links in the five widgets (product, search, offers, best sellers, deals) now open through the host on MCP Apps clients such as Claude. The widgets send a `ui/open-link` request when the host advertises support for it. Before, they called `window.open` everywhere except ChatGPT, which fails silently when the host's iframe sandbox blocks popups.
 
 ### Security
 
@@ -111,7 +117,8 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.2...HEAD
+[3.0.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.1...v3.0.2
 [3.0.1]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v2.2.0...v3.0.0
 [2.2.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v2.1.0...v2.2.0
