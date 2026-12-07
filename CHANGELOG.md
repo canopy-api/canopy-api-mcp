@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-07
+
+### Changed
+
+- The five widgets (product, search, offers, best sellers, deals) now take their look from the host on MCP Apps clients, where the host describes one. They use the host's text, background and border colors, its sans-serif font and its focus-ring color, and they update when the host changes them. A host font that has to be downloaded only applies if the host allows its font origin in the widget's content security policy; otherwise the widgets keep the system font. A host that sends no styling gets the same built-in light and dark palettes as before.
+- Rating and result counts in the widgets are formatted for the host's locale (for example `49.280` in German) on MCP Apps clients and ChatGPT. Prices are unchanged: they are shown as Amazon formats them.
+- The widgets keep their content clear of the host's safe-area insets, such as a phone's home indicator.
+
+## [3.0.2] - 2026-12-07
+
+### Changed
+
+- Updated `@cloudflare/workers-types` to 5.20261203.1 so the installed types satisfy wrangler 4.171.1.
+
+### Fixed
+
+- Links in the five widgets (product, search, offers, best sellers, deals) now open through the host on MCP Apps clients such as Claude. The widgets send a `ui/open-link` request when the host advertises support for it. Before, they called `window.open` everywhere except ChatGPT, which fails silently when the host's iframe sandbox blocks popups.
+
+### Security
+
+- Updated wrangler to 4.171.1. Its miniflare runtime now uses ws 8.23.1, which fixes a memory-exhaustion denial of service in automatic pong responses ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)). This affects local development and tests (`wrangler dev`, miniflare), not the deployed Worker.
+
 ## [3.0.1] - 2026-12-06
 
 ### Changed
@@ -103,7 +125,9 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.2...v3.1.0
+[3.0.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.1...v3.0.2
 [3.0.1]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v2.2.0...v3.0.0
 [2.2.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v2.1.0...v2.2.0
