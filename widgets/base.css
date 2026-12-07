@@ -251,6 +251,36 @@ a.o-seller:hover { color: var(--link); text-decoration: none; }
 .rail-nav button:hover:not(:disabled) { background: var(--chip); }
 .rail-nav button:disabled { opacity: 0.35; cursor: default; }
 
+/* Phone-width layout: the rail becomes a deck of swipeable cards. Each card
+   takes most of the width so exactly one is in focus and the next one peeks in
+   from the right, which replaces the edge fades as the "there is more" hint.
+   The rail bleeds to the widget edges so cards slide off-screen rather than
+   being clipped inside the padding. */
+@media (max-width: 520px) {
+  .rail {
+    gap: 12px;
+    margin: 0 -12px;
+    padding: 2px 12px 10px;
+    scroll-padding-inline: 12px;
+    overscroll-behavior-x: contain;
+    -webkit-mask-image: none !important; mask-image: none !important;
+  }
+  .rail .card {
+    flex: 0 0 min(78%, 300px);
+    scroll-snap-stop: always; /* one card per swipe, however hard the flick */
+    padding: 12px; gap: 8px; border-radius: 16px;
+  }
+  .rail .card .thumb { height: auto; aspect-ratio: 4 / 3; border-radius: 10px; }
+  .rail .card .title { font-size: 14px; }
+  .rail .card .price { font-size: 18px; }
+  .header { padding-top: 2px; }
+}
+/* Touch screens swipe the rail, so the ‹ › buttons only cost header space. A
+   header that held nothing else goes away with them. */
+@media (hover: none) and (pointer: coarse) {
+  .rail-nav, .header.nav-only { display: none; }
+}
+
 /* Expand/collapse toggle. */
 .more {
   border: 0; padding: 0; background: none;

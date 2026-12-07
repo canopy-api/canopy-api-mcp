@@ -89,13 +89,14 @@ export function couponText(label: string | null | undefined): string {
 /**
  * Amazon CDN image URLs accept size modifiers before the extension
  * (`…/images/I/<id>._AC_SX320_.jpg`). Request one at ~2× the displayed size so
- * thumbnails load fast and stay crisp on retina screens. Only rewrites bare
- * `…/images/I/<id>.<ext>` URLs; anything else is left untouched.
+ * thumbnails load fast and stay crisp on retina screens. Rewrites
+ * `…/images/I/<id>.<ext>` URLs, replacing a modifier that is already there
+ * (search results come back as `._AC_UL320_.`); anything else is left untouched.
  */
 function sizedUrl(url: string, displayPx?: number): string {
   if (!displayPx) return url;
   return url.replace(
-    /^(https:\/\/[^/]+\/images\/I\/[^._]+)\.(jpg|jpeg|png|webp)$/i,
+    /^(https:\/\/[^/]+\/images\/I\/[^._]+)(?:\._[^./]*_)?\.(jpg|jpeg|png|webp)$/i,
     `$1._AC_SX${displayPx * 2}_.$2`,
   );
 }
