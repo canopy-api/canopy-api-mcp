@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [3.1.2] - 2026-12-07
+
+### Fixed
+
+- Cmd-click, Ctrl-click, Shift-click, and middle-click on a link in the product, search, offers, best sellers, and deals widgets now always open the link. In ChatGPT, and in MCP Apps hosts that open links for the widget (such as Claude), these clicks open the link the same way a plain click does; the host decides where it opens, so it may not be a background tab. Before, a middle-click there skipped the host and did nothing where the widget's frame isn't allowed to open tabs itself.
+- In hosts that leave link opening to the browser, Cmd-click, Ctrl-click, and Shift-click on a widget link now do what the browser normally does with them, such as opening a background tab or a new window. Before, they opened the link like a plain click.
+
 ## [3.1.1] - 2026-12-07
 
 ### Changed
@@ -142,7 +149,8 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.1...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.2...HEAD
+[3.1.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.1...v3.1.2
 [3.1.1]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.2...v3.1.0
 [3.0.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.1...v3.0.2
