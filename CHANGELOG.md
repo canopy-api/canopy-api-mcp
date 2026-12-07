@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Updated `@cloudflare/workers-types` to 5.20261203.1 so the installed types satisfy wrangler 4.171.1.
+
+### Security
+
+- Updated wrangler to 4.171.1. Its miniflare runtime now uses ws 8.23.1, which fixes a memory-exhaustion denial of service in automatic pong responses ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)). This affects local development and tests (`wrangler dev`, miniflare), not the deployed Worker.
+
 ## [3.0.1] - 2026-12-06
 
 ### Changed
