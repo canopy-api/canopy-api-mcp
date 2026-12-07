@@ -166,8 +166,12 @@ export function boot(
     const obj = value as Record<string, unknown>;
     return obj.structuredContent ?? (obj.result as Record<string, unknown> | undefined)?.structuredContent;
   };
-  const isError = (value: unknown): boolean =>
-    value != null && typeof value === "object" && (value as { isError?: unknown }).isError === true;
+  // Same two shapes as extract(): the result itself, or nested under `result`.
+  const isError = (value: unknown): boolean => {
+    if (value == null || typeof value !== "object") return false;
+    const obj = value as { isError?: unknown; result?: { isError?: unknown } | null };
+    return obj.isError === true || obj.result?.isError === true;
+  };
   let lastHeight = 0;
   const reportSize = (force = false): void => {
     const height = Math.ceil(document.documentElement.scrollHeight);
@@ -194,9 +198,10 @@ export function boot(
       // Hosts may drop size reports sent before the handshake completes (the
       // skeleton's first report), leaving a default-height iframe that scrolls.
       reportSize(true);
-      const initial =
-        extract((data.result as Record<string, unknown>).toolResult) ?? extract(data.result);
+      const toolResult = (data.result as Record<string, unknown>).toolResult;
+      const initial = extract(toolResult) ?? extract(data.result);
       if (initial != null) send({ type: "output", output: initial });
+      else if (isError(toolResult) || isError(data.result)) send({ type: "toolError" });
       return;
     }
     if (data.method === "ui/notifications/tool-result") {

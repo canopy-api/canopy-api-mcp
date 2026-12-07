@@ -17,7 +17,7 @@ All notable changes to this project are documented here. The format is based on
 
 - The product, search, offers, best sellers, and deals widgets no longer stay on the loading skeleton forever when the tool call fails. In MCP Apps hosts (such as Claude), a tool error now shows the widget's "Couldn't load … Try again in a moment." message, and a cancelled call shows "Cancelled.".
 - The same widgets show the load error, instead of the skeleton, when the host rejects the widget's `ui/initialize` handshake or the result can't be rendered.
-- The search, deals, best sellers, and offers widgets skip empty (`null`) entries in a result list and render the rest. Before, one empty entry left the whole widget on the skeleton.
+- The search, deals, best sellers, and offers widgets skip empty (`null`) entries in a result list and render the rest, and the product widget skips empty highlight bullets. Before, one empty entry left the whole widget on the skeleton.
 
 ### Security
 

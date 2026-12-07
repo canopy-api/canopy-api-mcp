@@ -5,12 +5,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { build } from "esbuild";
+import { fileURLToPath } from "node:url";
 
 const bundles = new Map();
 async function bundle(name) {
   if (!bundles.has(name)) {
     const result = await build({
-      entryPoints: [new URL(`../widgets/${name}.ts`, import.meta.url).pathname],
+      entryPoints: [fileURLToPath(new URL(`../widgets/${name}.ts`, import.meta.url))],
       bundle: true,
       format: "iife",
       target: "es2020",
@@ -123,6 +124,22 @@ test("MCP Apps: an errored tool result shows the load error", async () => {
   w.hostSends({ id: 1, result: initResult });
   w.hostSends({ method: "ui/notifications/tool-result", params: errorResult });
   assert.ok(!w.isSkeleton(), "skeleton still shown after an isError tool result");
+  assert.ok(w.root.innerHTML.includes(LOAD_ERROR));
+});
+
+// Trace: toolFinishes("error") → load("mcp") → hostAnswersInit("okWithResult")
+test("MCP Apps: an errored toolResult in the ui/initialize result shows the load error", async () => {
+  const w = await loadWidget("search", "mcp");
+  w.hostSends({ id: 1, result: { ...initResult, toolResult: errorResult } });
+  assert.ok(!w.isSkeleton(), "skeleton still shown after an isError toolResult at init");
+  assert.ok(w.root.innerHTML.includes(LOAD_ERROR));
+});
+
+test("MCP Apps: an errored tool result nested under `result` shows the load error", async () => {
+  const w = await loadWidget("search", "mcp");
+  w.hostSends({ id: 1, result: initResult });
+  w.hostSends({ method: "ui/notifications/tool-result", params: { result: errorResult } });
+  assert.ok(!w.isSkeleton());
   assert.ok(w.root.innerHTML.includes(LOAD_ERROR));
 });
 
