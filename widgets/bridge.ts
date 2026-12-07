@@ -1,12 +1,14 @@
 // Host bridge shared by all widgets. Supports the ChatGPT Apps runtime
 // (window.openai globals) and falls back to the open MCP Apps JSON-RPC
 // postMessage bridge for other hosts.
-import { emptyState } from "./format";
+import { emptyState, setLocale } from "./format";
 import { initialState, transition, type WidgetEvent, type WidgetState } from "./lifecycle";
 
 type OpenAiGlobals = {
   toolOutput?: unknown;
   theme?: string;
+  locale?: string;
+  safeArea?: { insets?: unknown };
   openExternal?: (opts: { href: string }) => void;
 };
 
@@ -24,11 +26,96 @@ function applyTheme(theme: unknown): void {
   document.documentElement.dataset.theme = theme;
 }
 
-/** Pull a theme string out of loosely-shaped host payloads. */
-function themeOf(value: unknown): unknown {
-  if (value == null || typeof value !== "object") return undefined;
-  const obj = value as { theme?: unknown; hostContext?: { theme?: unknown } };
-  return obj.theme ?? obj.hostContext?.theme;
+/** Send a JSON-RPC message to the MCP Apps host (the parent frame). */
+function post(msg: Record<string, unknown>): void {
+  window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+}
+
+const INIT_ID = 1;
+let nextRequestId = INIT_ID + 1;
+
+/**
+ * True once an MCP Apps host has advertised `hostCapabilities.openLinks` in
+ * its `ui/initialize` result, i.e. it accepts `ui/open-link` requests.
+ */
+let hostOpensLinks = false;
+
+/** The parts of the MCP Apps `HostContext` the widgets use. All optional. */
+type HostContext = {
+  theme?: unknown;
+  styles?: { variables?: unknown; css?: { fonts?: unknown } };
+  locale?: unknown;
+  safeAreaInsets?: unknown;
+};
+
+/**
+ * Pull the host context out of a host payload: the `ui/initialize` result
+ * nests it under `hostContext`, while `host-context-changed` params are a
+ * partial context themselves.
+ */
+function contextOf(value: unknown): HostContext {
+  if (value == null || typeof value !== "object") return {};
+  const obj = value as HostContext & { hostContext?: HostContext };
+  return obj.hostContext && typeof obj.hostContext === "object" ? obj.hostContext : obj;
+}
+
+/**
+ * Apply the host's standardized style variables (`--color-text-primary`,
+ * `--font-sans`, …) to the document root. base.css reads them with the built-in
+ * palette as the fallback, so a host that sends none changes nothing.
+ */
+function applyStyleVariables(variables: unknown): void {
+  if (variables == null || typeof variables !== "object") return;
+  // A light-dark() value the engine can't parse would make the variable invalid
+  // at computed-value time, and var()'s fallback would not kick in. Skip those
+  // so older WebViews keep the built-in palette.
+  const lightDark = typeof CSS === "undefined" || CSS.supports("color", "light-dark(#000, #fff)");
+  for (const [name, value] of Object.entries(variables)) {
+    if (typeof value === "string" && /^--[a-z0-9-]+$/.test(name) && (lightDark || !value.includes("light-dark("))) {
+      document.documentElement.style.setProperty(name, value);
+    }
+  }
+}
+
+/** Install the host's font CSS (`@font-face` / `@import` rules) so `--font-sans` resolves. */
+function applyFonts(css: unknown): void {
+  if (typeof css !== "string" || !css) return;
+  let style = document.head.querySelector<HTMLStyleElement>("style[data-host-fonts]");
+  if (!style) {
+    style = document.createElement("style");
+    style.setAttribute("data-host-fonts", "");
+    document.head.appendChild(style);
+  }
+  style.textContent = css;
+}
+
+/** Expose safe-area insets (pixels) as `--safe-*` variables; base.css pads #root with them. */
+function applySafeArea(insets: unknown): void {
+  if (insets == null || typeof insets !== "object") return;
+  for (const side of ["top", "right", "bottom", "left"] as const) {
+    const px = (insets as Record<string, unknown>)[side];
+    if (typeof px === "number" && Number.isFinite(px) && px >= 0) {
+      document.documentElement.style.setProperty(`--safe-${side}`, `${px}px`);
+    }
+  }
+}
+
+/**
+ * Apply a (possibly partial) host context: theme, style variables, fonts,
+ * locale and safe-area insets. Fields the host left out are left as they are.
+ */
+function applyHostContext(context: HostContext): void {
+  applyTheme(context.theme);
+  applyStyleVariables(context.styles?.variables);
+  applyFonts(context.styles?.css?.fonts);
+  applySafeArea(context.safeAreaInsets);
+  const locale = setLocale(context.locale);
+  if (locale) document.documentElement.lang = locale;
+}
+
+/** The ChatGPT globals that correspond to host-context fields. */
+function openaiContext(globals: OpenAiGlobals): HostContext {
+  return { theme: globals.theme, locale: globals.locale, safeAreaInsets: globals.safeArea?.insets };
 }
 
 /**
@@ -62,20 +149,18 @@ export function boot(
 
   const host = openai();
   if (host) {
-    applyTheme(host.theme);
+    applyHostContext(openaiContext(host));
     if (host.toolOutput != null) send({ type: "output", output: host.toolOutput });
     window.addEventListener("openai:set_globals", (event) => {
       const globals = (event as CustomEvent<{ globals?: OpenAiGlobals }>).detail?.globals;
       if (!globals) return;
-      applyTheme(globals.theme);
+      applyHostContext(openaiContext(globals));
       if (globals.toolOutput != null) send({ type: "output", output: globals.toolOutput });
     });
     return;
   }
 
   // MCP Apps standard bridge (JSON-RPC over postMessage with the parent frame).
-  const INIT_ID = 1;
-  const post = (msg: Record<string, unknown>) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
   const extract = (value: unknown): unknown => {
     if (value == null || typeof value !== "object") return undefined;
     const obj = value as Record<string, unknown>;
@@ -102,7 +187,9 @@ export function boot(
         if (data.error != null) send({ type: "initFailed" });
         return;
       }
-      applyTheme(themeOf(data.result));
+      applyHostContext(contextOf(data.result));
+      const capabilities = (data.result as { hostCapabilities?: { openLinks?: unknown } }).hostCapabilities;
+      hostOpensLinks = capabilities?.openLinks != null && capabilities.openLinks !== false;
       post({ method: "ui/notifications/initialized", params: {} });
       // Hosts may drop size reports sent before the handshake completes (the
       // skeleton's first report), leaving a default-height iframe that scrolls.
@@ -122,9 +209,9 @@ export function boot(
       send({ type: "cancelled" });
       return;
     }
-    // Theme changes arrive as host-context notifications.
-    if (typeof data.method === "string" && data.method.startsWith("ui/notifications/")) {
-      applyTheme(themeOf(data.params));
+    // Later changes (theme switch, new style variables) arrive as a partial context.
+    if (data.method === "ui/notifications/host-context-changed") {
+      applyHostContext(contextOf(data.params));
     }
   });
   // Report content height so hosts size the iframe to fit instead of leaving
@@ -144,11 +231,22 @@ export function boot(
   });
 }
 
-/** Open an external URL through the host when possible. */
+/**
+ * Open an external URL through the host when possible: ChatGPT's
+ * `openExternal`, or an MCP Apps `ui/open-link` request when the host
+ * advertised support for it. `window.open` is only the last resort — it
+ * depends on the host's iframe sandbox allowing popups.
+ */
 export function openLink(url: string): void {
   const host = openai();
   if (host?.openExternal) {
     host.openExternal({ href: url });
+    return;
+  }
+  if (hostOpensLinks) {
+    // The host may refuse (user denial, policy) with a JSON-RPC error. That
+    // is its decision, so the reply is not awaited and there is no fallback.
+    post({ id: nextRequestId++, method: "ui/open-link", params: { url } });
     return;
   }
   window.open(url, "_blank", "noopener");
