@@ -10,7 +10,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
-- The five widgets (product, search, offers, best sellers, deals) now take their look from the host on MCP Apps clients, where the host describes one. They use the host's text, background and border colors, its sans-serif font and its focus-ring color, and they update when the host changes them. A host that sends no styling gets the same built-in light and dark palettes as before.
+- The five widgets (product, search, offers, best sellers, deals) now take their look from the host on MCP Apps clients, where the host describes one. They use the host's text, background and border colors, its sans-serif font and its focus-ring color, and they update when the host changes them. A host font that has to be downloaded only applies if the host allows its font origin in the widget's content security policy; otherwise the widgets keep the system font. A host that sends no styling gets the same built-in light and dark palettes as before.
 - Rating and result counts in the widgets are formatted for the host's locale (for example `49.280` in German) on MCP Apps clients and ChatGPT. Prices are unchanged: they are shown as Amazon formats them.
 - The widgets keep their content clear of the host's safe-area insets, such as a phone's home indicator.
 
