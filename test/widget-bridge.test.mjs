@@ -114,6 +114,107 @@ test("openLink uses ChatGPT's openExternal when window.openai provides it", asyn
   assert.deepEqual(opened, []);
 });
 
+/**
+ * Wire link handling onto a stub root and return a `click(type, init)` that
+ * dispatches a mouse event on a link inside it. The result says whether the
+ * widget cancelled the browser's own handling.
+ */
+function wireStubLinks(bridge, href = "https://www.amazon.com/dp/B0TEST") {
+  const handlers = {};
+  bridge.wireLinks({ addEventListener: (type, fn) => ((handlers[type] ??= []).push(fn)) });
+  const link = { href };
+  return (type, init = {}, target = { closest: (selector) => (selector === "a[href]" ? link : null) }) => {
+    const event = {
+      type,
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      target,
+      prevented: false,
+      preventDefault() {
+        this.prevented = true;
+      },
+      ...init,
+    };
+    handlers[type]?.forEach((fn) => fn(event));
+    return event.prevented;
+  };
+}
+
+/** The gestures a browser treats as "open this link somewhere else". */
+const NEW_TAB_GESTURES = [
+  ["Cmd-click", "click", { metaKey: true }],
+  ["Ctrl-click", "click", { ctrlKey: true }],
+  ["Shift-click", "click", { shiftKey: true }],
+  ["middle-click", "auxclick", { button: 1 }],
+  ["middle-click reported as click", "click", { button: 1 }],
+];
+const URL = "https://www.amazon.com/dp/B0TEST";
+
+test("a plain link click is cancelled and opened through openLink on every path", async () => {
+  const mcp = await bootWithHost({ openLinks: {} });
+  assert.equal(wireStubLinks(mcp.bridge)("click"), true);
+  assert.equal(mcp.posted.filter((msg) => msg.method === "ui/open-link").length, 1);
+
+  const bare = await bootWithHost({});
+  assert.equal(wireStubLinks(bare.bridge)("click"), true);
+  assert.deepEqual(bare.opened, [URL]);
+});
+
+for (const [name, type, init] of NEW_TAB_GESTURES) {
+  test(`${name} on a link asks an MCP Apps host that opens links, once`, async () => {
+    const { bridge, posted, opened } = await bootWithHost({ openLinks: {} });
+    assert.equal(wireStubLinks(bridge)(type, init), true, "the browser's own handling is cancelled");
+    const requests = posted.filter((msg) => msg.method === "ui/open-link");
+    assert.deepEqual(requests.map((msg) => msg.params), [{ url: URL }]);
+    assert.deepEqual(opened, []);
+  });
+
+  test(`${name} on a link goes through ChatGPT's openExternal, once`, async () => {
+    const external = [];
+    const { bridge, opened } = await loadBridge({ openai: { openExternal: (opts) => external.push(opts) } });
+    bridge.boot({ innerHTML: "" }, () => {}, "Could not load.");
+    assert.equal(wireStubLinks(bridge)(type, init), true, "the browser's own handling is cancelled");
+    assert.deepEqual(external, [{ href: URL }]);
+    assert.deepEqual(opened, []);
+  });
+
+  test(`${name} on a link is left to the browser when no host API opens links`, async () => {
+    const { bridge, posted, opened } = await bootWithHost({});
+    assert.equal(wireStubLinks(bridge)(type, init), false, "the browser opens the tab itself");
+    assert.equal(posted.some((msg) => msg.method === "ui/open-link"), false);
+    assert.deepEqual(opened, [], "window.open is not called as well, which would open the link twice");
+  });
+}
+
+test("a new-tab gesture before the handshake completes is left to the browser", async () => {
+  const { bridge, posted, opened } = await loadBridge();
+  bridge.boot({ innerHTML: "" }, () => {}, "Could not load.");
+  assert.equal(wireStubLinks(bridge)("click", { metaKey: true }), false);
+  assert.equal(posted.some((msg) => msg.method === "ui/open-link"), false);
+  assert.deepEqual(opened, []);
+});
+
+test("right-click and other buttons on a link are never taken over", async () => {
+  const { bridge, posted } = await bootWithHost({ openLinks: {} });
+  const click = wireStubLinks(bridge);
+  assert.equal(click("auxclick", { button: 2 }), false, "right-click keeps the context menu");
+  assert.equal(click("auxclick", { button: 3 }), false);
+  assert.equal(click("click", { button: 2 }), false);
+  assert.equal(posted.some((msg) => msg.method === "ui/open-link"), false);
+});
+
+test("clicks and middle-clicks outside a link are ignored", async () => {
+  const { bridge, posted } = await bootWithHost({ openLinks: {} });
+  const click = wireStubLinks(bridge);
+  const elsewhere = { closest: () => null };
+  assert.equal(click("click", {}, elsewhere), false);
+  assert.equal(click("auxclick", { button: 1 }, elsewhere), false);
+  assert.equal(posted.some((msg) => msg.method === "ui/open-link"), false);
+});
+
 test("host context from ui/initialize sets theme, style variables, fonts, locale and safe area", async () => {
   const { vars, styles, html } = await bootWithHost({}, {
     theme: "dark",

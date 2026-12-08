@@ -6,11 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [3.1.2] - 2026-12-07
+## [3.1.3] - 2026-12-08
 
 ### Fixed
 
 - The product, search, offers, and best sellers widgets now reformat the numbers they already show (rating counts, the search result count, and seller rating counts) when the host changes its locale after the widget has rendered. Before, numbers kept the format of the locale in effect at render time until the tool ran again. This applies on MCP Apps hosts (such as Claude), which announce the change with `ui/notifications/host-context-changed`, and in ChatGPT. Only the numbers change: a search carousel keeps its scroll position and the product card keeps its expanded highlights.
+
+## [3.1.2] - 2026-12-07
+
+### Fixed
+
+- Cmd-click, Ctrl-click, Shift-click, and middle-click on a link in the product, search, offers, best sellers, and deals widgets now always open the link. In ChatGPT, and in MCP Apps hosts that open links for the widget (such as Claude), these clicks open the link the same way a plain click does; the host decides where it opens, so it may not be a background tab. Before, a middle-click there skipped the host and did nothing where the widget's frame isn't allowed to open tabs itself.
+- In hosts that leave link opening to the browser, Cmd-click, Ctrl-click, and Shift-click on a widget link now do what the browser normally does with them, such as opening a background tab or a new window. Before, they opened the link like a plain click.
 
 ## [3.1.1] - 2026-12-07
 
@@ -148,7 +155,8 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.2...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.3...HEAD
+[3.1.3]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.2...v3.1.3
 [3.1.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.1...v3.1.2
 [3.1.1]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.0.2...v3.1.0

@@ -322,14 +322,44 @@ export function refreshRails(root: HTMLElement): void {
 }
 
 /**
+ * True when a host API opens links for the widget (ChatGPT's `openExternal`,
+ * or `ui/open-link` on an MCP Apps host that advertised it), false when
+ * openLink would fall back to `window.open`.
+ */
+function hostHandlesLinks(): boolean {
+  return Boolean(openai()?.openExternal) || hostOpensLinks;
+}
+
+/**
  * Delegate clicks on `a[href]` inside root to openLink, so links work in
  * sandboxed iframes that block default navigation.
+ *
+ * A new-tab gesture (Cmd/Ctrl/Shift-click, or a middle-click) is treated by
+ * where the link would open:
+ * - A host that opens links itself gets the gesture as an ordinary open
+ *   request. The modifier is lost, since neither host API can carry one, but
+ *   the click always reaches the host. Leaving it to the browser would only
+ *   work where the iframe sandbox allows popups, would do nothing elsewhere,
+ *   and would go around the host's say over which links open.
+ * - With no host API the only way out is a popup, so the browser keeps the
+ *   gesture and opens the background tab or new window the user asked for.
+ *   That needs the same sandbox permission `window.open` does, so it never
+ *   fails where a plain click would have worked.
+ *
+ * Middle-click arrives as `auxclick` (or as `click` with `button === 1` in
+ * older WebKit), so both events are handled. Other buttons are left alone.
  */
 export function wireLinks(root: HTMLElement): void {
-  root.addEventListener("click", (event) => {
+  const onClick = (event: MouseEvent): void => {
+    const middle = event.button === 1;
+    if (event.type === "auxclick" ? !middle : event.button > 1) return;
     const anchor = (event.target as HTMLElement).closest("a[href]");
     if (!anchor) return;
+    const newTabGesture = middle || event.metaKey || event.ctrlKey || event.shiftKey;
+    if (newTabGesture && !hostHandlesLinks()) return;
     event.preventDefault();
     openLink((anchor as HTMLAnchorElement).href);
-  });
+  };
+  root.addEventListener("click", onClick);
+  root.addEventListener("auxclick", onClick);
 }
