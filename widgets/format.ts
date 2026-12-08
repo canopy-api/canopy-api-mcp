@@ -21,6 +21,11 @@ export function esc(value: unknown): string {
 /** Host-reported locale for number formatting; undefined = the iframe's default. */
 let locale: string | undefined;
 
+/** The locale numbers are currently formatted with, if a host has set one. */
+export function currentLocale(): string | undefined {
+  return locale;
+}
+
 /**
  * Use the host's locale (BCP 47, e.g. "de-DE") for number formatting. Tags the
  * runtime doesn't recognize are ignored, since passing one to toLocaleString
@@ -71,7 +76,7 @@ function starRow(): string {
 export function starsHtml(rating: number | undefined, ratingsTotal?: number, compact = false): string {
   if (typeof rating !== "number") return "";
   const pct = Math.max(0, Math.min(100, (rating / 5) * 100));
-  const total = compact ? compactNum(ratingsTotal) : num(ratingsTotal);
+  const total = numHtml(ratingsTotal, compact);
   const count = total ? ` <span class="muted small">(${total})</span>` : "";
   return (
     `<span class="stars" role="img" aria-label="${rating.toFixed(1)} out of 5 stars">` +
@@ -79,6 +84,31 @@ export function starsHtml(rating: number | undefined, ratingsTotal?: number, com
     `<span class="fill" aria-hidden="true" style="width:${pct}%">${starRow()}</span>` +
     `</span> <span class="small muted">${rating.toFixed(1)}</span>${count}`
   );
+}
+
+/**
+ * A locale-formatted number wrapped so it can be reformatted in place: the raw
+ * value rides along in `data-num` and relocalizeNumbers() rewrites the text
+ * when the host's locale changes after the widget has rendered.
+ */
+export function numHtml(value: number | undefined, compact = false): string {
+  if (typeof value !== "number") return "";
+  const text = compact ? compactNum(value) : num(value);
+  return `<span data-num="${value}"${compact ? ` data-num-format="compact"` : ""}>${esc(text)}</span>`;
+}
+
+/**
+ * Reformat every numHtml() number under `root` with the current locale. Only
+ * the text of those nodes changes, so whatever else is on screen (carousel
+ * scroll position, expanded highlights, focus, loaded images) is left alone.
+ */
+export function relocalizeNumbers(root: ParentNode): void {
+  root.querySelectorAll<HTMLElement>("[data-num]").forEach((node) => {
+    const value = Number(node.dataset.num);
+    if (node.dataset.num === "" || !Number.isFinite(value)) return;
+    const text = node.dataset.numFormat === "compact" ? compactNum(value) : num(value);
+    if (node.textContent !== text) node.textContent = text;
+  });
 }
 
 /** Price with optional struck-through list price. */

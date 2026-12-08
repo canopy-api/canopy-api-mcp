@@ -282,3 +282,125 @@ test("ChatGPT globals supply theme, locale and safe area", async () => {
   assert.equal(html.dataset.theme, "light");
   assert.equal(html.lang, "fr-FR", "locale survives a theme-only update");
 });
+
+/**
+ * A fake widget root whose render puts two numHtml()-style nodes on screen
+ * (49,280 and a compact 49.3K) inside a carousel scrolled to 240px. Records
+ * every render and every query, so a test can tell an in-place number update
+ * from a redraw.
+ */
+function numberWidget(html) {
+  const renders = [];
+  const queries = [];
+  const node = (num, format, text) => ({
+    dataset: format ? { num, numFormat: format } : { num },
+    _text: text,
+    get textContent() {
+      return this._text;
+    },
+    set textContent(value) {
+      this._text = value;
+      html.scrollHeight = 140; // the longer text wrapped onto a second line
+    },
+  });
+  const rail = {
+    scrollLeft: 240,
+    scrollWidth: 1200,
+    clientWidth: 400,
+    dataset: {},
+    parentElement: { querySelectorAll: () => rail.buttons },
+    buttons: [
+      { dataset: { railNav: "prev" }, hidden: true, disabled: true },
+      { dataset: { railNav: "next" }, hidden: true, disabled: true },
+    ],
+  };
+  let nodes = [];
+  const root = {
+    innerHTML: "",
+    querySelectorAll: (selector) => {
+      queries.push(selector);
+      return selector === "[data-num]" ? nodes : selector === ".rail" ? [rail] : [];
+    },
+  };
+  const render = (output) => {
+    renders.push(output);
+    nodes = [node("49280", undefined, "49,280"), node("49280", "compact", "49.3K")];
+  };
+  return { root, render, renders, queries, rail, texts: () => nodes.map((n) => n.textContent) };
+}
+
+const sizeReports = (posted) =>
+  posted.filter((msg) => msg.method === "ui/notifications/size-changed").map((msg) => msg.params.height);
+
+/** Boot against an MCP Apps host in en-US and deliver the tool result. */
+async function bootShownNumbers() {
+  const env = await loadBridge();
+  const widget = numberWidget(env.html);
+  env.bridge.boot(widget.root, widget.render, "Could not load.");
+  const init = env.posted.find((msg) => msg.method === "ui/initialize");
+  env.fromHost({ jsonrpc: "2.0", id: init.id, result: { protocolVersion: "2026-01-26", hostContext: { locale: "en-US" } } });
+  env.fromHost({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { structuredContent: { call: "mine" } } });
+  assert.deepEqual(widget.renders, [{ call: "mine" }]);
+  assert.deepEqual(widget.queries, [], "a locale that arrives before the render needs no reformat");
+  return { ...env, widget };
+}
+
+test("a locale change after the render reformats the numbers in place", async () => {
+  const { widget, posted, html, fromHost } = await bootShownNumbers();
+  const reportsBefore = sizeReports(posted).length;
+  fromHost({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { locale: "de-DE" } });
+  assert.deepEqual(widget.texts(), ["49.280", "49,3K"]);
+  assert.equal(html.lang, "de-DE");
+  assert.deepEqual(widget.renders, [{ call: "mine" }], "the widget is not drawn again");
+  assert.equal(widget.rail.scrollLeft, 240, "the carousel keeps its scroll position");
+  assert.deepEqual(
+    widget.rail.buttons.map((b) => [b.hidden, b.disabled]),
+    [[false, false], [false, false]],
+    "scroll buttons match the scroll position",
+  );
+  assert.deepEqual(sizeReports(posted).slice(reportsBefore), [140], "the new height is reported to the host");
+});
+
+test("theme, style and safe-area changes do not touch the rendered numbers", async () => {
+  const { widget, posted, fromHost } = await bootShownNumbers();
+  const reportsBefore = sizeReports(posted).length;
+  for (const params of [
+    { theme: "dark" },
+    { styles: { variables: { "--color-text-primary": "#eeeeee" } } },
+    { safeAreaInsets: { top: 0, right: 0, bottom: 34, left: 0 } },
+    { locale: "en-US" }, // the locale already in use
+    { locale: "en_US" }, // same locale, underscore form
+    { locale: "not a locale!" }, // rejected, so nothing changed
+  ]) {
+    fromHost({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params });
+  }
+  assert.deepEqual(widget.queries, []);
+  assert.deepEqual(widget.texts(), ["49,280", "49.3K"]);
+  assert.equal(widget.renders.length, 1);
+  assert.equal(sizeReports(posted).length, reportsBefore);
+});
+
+test("a locale change before the result arrives waits for the first render", async () => {
+  const env = await loadBridge();
+  const widget = numberWidget(env.html);
+  env.bridge.boot(widget.root, widget.render, "Could not load.");
+  const init = env.posted.find((msg) => msg.method === "ui/initialize");
+  env.fromHost({ jsonrpc: "2.0", id: init.id, result: { protocolVersion: "2026-01-26", hostContext: { locale: "en-US" } } });
+  env.fromHost({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { locale: "de-DE" } });
+  assert.deepEqual(widget.queries, [], "nothing to reformat while the skeleton is up");
+  assert.equal(widget.renders.length, 0);
+});
+
+test("ChatGPT: a locale change reformats this widget's numbers and ignores a newer toolOutput", async () => {
+  const env = await loadBridge({ openai: { locale: "en-US", toolOutput: { call: "mine" } } });
+  const widget = numberWidget(env.html);
+  env.bridge.boot(widget.root, widget.render, "Could not load.");
+  assert.deepEqual(widget.renders, [{ call: "mine" }]);
+  // ChatGPT broadcasts a later call's output together with the new locale.
+  env.dispatch("openai:set_globals", { detail: { globals: { locale: "de-DE", toolOutput: { call: "later" } } } });
+  assert.deepEqual(widget.texts(), ["49.280", "49,3K"]);
+  assert.deepEqual(widget.renders, [{ call: "mine" }], "the later call's output is never drawn");
+  assert.equal(widget.rail.scrollLeft, 240);
+  env.dispatch("openai:set_globals", { detail: { globals: { theme: "dark" } } });
+  assert.deepEqual(widget.queries, ["[data-num]", ".rail"], "a theme-only update reformats nothing");
+});

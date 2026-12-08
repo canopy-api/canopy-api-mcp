@@ -1,6 +1,6 @@
 // Search results carousel widget for search_amazon_products.
 import { boot, refreshRails, wireLinks, wireRails } from "./bridge";
-import { couponText, esc, imgHtml, num, priceHtml, railNavHtml, skeletonHtml, starsHtml, emptyState, failedLoad, type Price, present } from "./format";
+import { couponText, esc, imgHtml, numHtml, priceHtml, railNavHtml, skeletonHtml, starsHtml, emptyState, failedLoad, type Price, present } from "./format";
 
 interface SearchResult {
   title?: string;
@@ -64,7 +64,7 @@ function render(output: unknown): void {
     return;
   }
   const total = productResults?.pageInfo?.totalResults;
-  const count = typeof total === "number" ? `<span class="small muted">${num(total)} results</span>` : "";
+  const count = typeof total === "number" ? `<span class="small muted">${numHtml(total)} results</span>` : "";
   const header = `<div class="header${count ? "" : " nav-only"}">${count}${railNavHtml()}</div>`;
   root.innerHTML = `${header}<div class="rail">${results.map(card).join("")}</div>`;
   refreshRails(root);
