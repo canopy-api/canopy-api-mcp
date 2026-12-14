@@ -1,6 +1,6 @@
 {
   "name": "canopy-api-mcp",
-  "version": "3.1.3",
+  "version": "3.1.4",
   "description": "Canopy MCP server (xmcp + Cloudflare Workers)",
   "license": "MIT",
   "private": true,
@@ -19,7 +19,7 @@
     "check:states": "TLA_VERSION=0.0.11 node scripts/check-states.mjs widgets/lifecycle.model.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "jose": "^6.3.0",
     "xmcp": "^1.13.4",
     "zod": "^4.6.6"

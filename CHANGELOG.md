@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [3.1.4] - 2026-12-14
+
+### Changed
+
+- Updated `@modelcontextprotocol/server` from 2.4.0 to 2.5.0, which also updates `@modelcontextprotocol/core` to 2.5.0. That release can route SDK diagnostics to a custom logger and can emit OpenTelemetry spans when a server turns those options on. This server leaves both off, so tool calls, auth, and responses are unchanged. The SDK now depends on `@opentelemetry/api` 1.9.1, which records nothing until an OpenTelemetry SDK is registered and the option is on.
+
+### Security
+
+- The schema validator bundled with `@modelcontextprotocol/server` 2.5.0 uses fast-uri 3.1.9 (was 3.1.8). That release fixes URI scheme spoofing ([GHSA-w74x-v6f9-j3xg](https://github.com/fastify/fast-uri/security/advisories/GHSA-w74x-v6f9-j3xg), CVE-2026-110306), host confusion ([GHSA-wjr9-j795-jxcr](https://github.com/fastify/fast-uri/security/advisories/GHSA-wjr9-j795-jxcr), CVE-2026-110180), incorrect relative-reference normalization ([GHSA-xhq7-xmqj-769h](https://github.com/fastify/fast-uri/security/advisories/GHSA-xhq7-xmqj-769h), CVE-2026-110095), and scheme injection in suffix references ([GHSA-333x-w4r6-6crp](https://github.com/fastify/fast-uri/security/advisories/GHSA-333x-w4r6-6crp), CVE-2026-110725). Tool schemas are unchanged.
+- A `tools/call` argument declared with `x-mcp-header` is now rejected with HTTP 400 and JSON-RPC error `-32020` when the argument is an object or array, or an integer outside the safe range sent with its `Mcp-Param-*` header. Before, those values skipped the header check and reached the tool. None of this server's tools declare `x-mcp-header`, so calls that succeed today still succeed.
+
 ## [3.1.3] - 2026-12-08
 
 ### Fixed
@@ -155,7 +166,8 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.3...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.4...HEAD
+[3.1.4]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.3...v3.1.4
 [3.1.3]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.2...v3.1.3
 [3.1.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.1...v3.1.2
 [3.1.1]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.0...v3.1.1
