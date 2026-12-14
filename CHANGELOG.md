@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Updated xmcp and `@xmcp-dev/compiler` from 1.13.4 to 1.15.0. The tool roster, tool input schemas, and authentication are unchanged.
+- xmcp 1.14.0 records one OpenTelemetry span per MCP message when the app registers a tracer provider. This server does not register one, and the Cloudflare worker bundle does not include the tracer.
+- xmcp 1.15.0 reads `src/events` for MCP Events. This project has no `src/events` directory, so the build publishes no events: `initialize` does not advertise the events extension, and `events/list` stays unsupported.
+- xmcp 1.15.0 serves an MCP server card at `/mcp/server-card` (and `/.well-known/mcp/server-card.json`) from its Node HTTP server, with the CORS headers that card requires. This deployment is the Cloudflare Worker, and those paths still answer 404.
+
+### Security
+
+- Updated xmcp to 1.15.0, which includes the 1.13.5 fix: `apiKeyAuthMiddleware` compares the static API key in constant time (`crypto.timingSafeEqual` on Node, and SHA-256 digests with Web Crypto in `xmcp/cloudflare`). This server authenticates in its own middleware and does not call `apiKeyAuthMiddleware`.
+
 ## [3.1.3] - 2026-12-08
 
 ### Fixed
