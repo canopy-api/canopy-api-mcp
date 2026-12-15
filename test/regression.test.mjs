@@ -134,7 +134,7 @@ test("tool input schemas survive the zod -> JSON Schema conversion", async () =>
     assert.ok(product.inputSchema.properties[prop], `property ${prop} missing from inputSchema`);
   }
   assert.equal(product.annotations?.readOnlyHint, true);
-  for (const domain of ["AE", "SG", "NL", "SE"]) {
+  for (const domain of ["AE", "SG", "NL", "SE", "BE", "CN", "EG", "IE", "SA", "TR", "ZA"]) {
     assert.ok(product.inputSchema.properties.domain.enum.includes(domain), `domain ${domain} missing`);
   }
   const deals = msg.result.tools.find((t) => t.name === "get_amazon_deals");

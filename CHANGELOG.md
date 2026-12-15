@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-14
+
+### Added
+
+- `BE`, `CN`, `EG`, `IE`, `SA`, `TR`, and `ZA` marketplaces (Belgium, China, Egypt, Ireland, Saudi Arabia, Turkey, and South Africa) in the `domain` enum for every tool that takes one. The server now covers all 24 marketplaces the Canopy API supports.
+
 ## [3.1.3] - 2026-12-08
 
 ### Fixed
@@ -155,7 +161,8 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.3...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.3...v3.2.0
 [3.1.3]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.2...v3.1.3
 [3.1.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.1...v3.1.2
 [3.1.1]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.0...v3.1.1
