@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.5.0",
-    "jose": "^6.3.0",
+    "jose": "^6.3.1",
     "xmcp": "^1.15.0",
     "zod": "^4.6.6"
   },
