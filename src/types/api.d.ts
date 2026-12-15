@@ -30,7 +30,7 @@ export interface paths {
         };
         /**
          * Get GTIN from ASIN
-         * @description Look up the GTIN (ISBN, UPC or EAN code) for an Amazon product by its ASIN.
+         * @description Look up the GTIN (ISBN, UPC or EAN code) for an Amazon product by its ASIN. `gtin` is null when the product has none: digital items such as Kindle books and Audible audiobooks do not have a GTIN, so there is no need to retry them.
          */
         get: operations["get_AmazonGtinFromAsin"];
         put?: never;
@@ -121,7 +121,7 @@ export interface paths {
         };
         /**
          * Get Amazon Product Reviews (paginated)
-         * @description Retrieve customer reviews for a product with pagination, filtering, and sorting. Pages beyond the first require an AMAZON_COOKIE header. For a quick, cookie-free snapshot of the most helpful reviews, use the Top Reviews endpoint instead.
+         * @description Retrieve customer reviews for a product with pagination, filtering, and sorting. Every page, including the first, requires an AMAZON_COOKIE header. For a quick, cookie-free snapshot of the most helpful reviews, use the Top Reviews endpoint instead.
          */
         get: operations["get_AmazonProductReviews"];
         put?: never;
@@ -141,7 +141,7 @@ export interface paths {
         };
         /**
          * Get Amazon Product Top Reviews
-         * @description Retrieve the product page's top (most helpful) reviews in a single request — no pagination, filters, or AMAZON_COOKIE header. For the full paginated review list, use the Reviews endpoint.
+         * @description Retrieve the product page's top (most helpful) reviews in a single request, with no pagination or filters. The US domain requires an AMAZON_COOKIE header from a signed-in Amazon.com session; other domains don't need one. For the full paginated review list, use the Reviews endpoint.
          */
         get: operations["get_AmazonProductTopReviews"];
         put?: never;
@@ -392,6 +392,14 @@ export interface components {
             currency: string;
             display: string;
         };
+        PartialError: {
+            /** @description Why the item could not be returned */
+            message: string;
+            /** @description Where the failed item sits in `data`, e.g. ["amazonProductSearchResults", "productResults", "results", 3, "title"] */
+            path: (string | number)[];
+            /** @description Error code, e.g. SERVICE_UNAVAILABLE (retry shortly) or PRODUCT_NOT_FOUND */
+            code?: string;
+        };
         AmazonPageInfo: {
             currentPage?: number;
             totalPages?: number;
@@ -418,12 +426,9 @@ export interface operations {
                 /** @description The GTIN (ISBN, UPC or EAN code) for a product */
                 gtin?: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -448,10 +453,20 @@ export interface operations {
                                 isNew?: boolean;
                                 isInStock?: boolean;
                                 price?: components["schemas"]["AmazonProductPrice"] | null;
+                                /** @description Amazon's recommended retail/list price for the Buy Box. This isn't always available. */
+                                recommendedRetailPrice?: components["schemas"]["AmazonProductPrice"] | null;
                                 mainImageUrl?: string;
                                 imageUrls?: string[];
                                 rating?: number;
                                 ratingsTotal?: number;
+                                /** @description Star-count breakdown. Null when a breakdown is not available for the product. */
+                                ratingsBreakdown?: {
+                                    oneStarRatingsCount?: number | null;
+                                    twoStarRatingsCount?: number | null;
+                                    threeStarRatingsCount?: number | null;
+                                    fourStarRatingsCount?: number | null;
+                                    fiveStarRatingsCount?: number | null;
+                                } | null;
                                 featureBullets?: string[];
                                 technicalSpecifications?: {
                                     name?: string;
@@ -466,12 +481,22 @@ export interface operations {
                                 coupon?: {
                                     label: string;
                                 } | null;
+                                /** @description Base Subscribe & Save discount as a percentage (0-100). Null when the product isn't offered with Subscribe & Save. */
+                                subscribeAndSaveDiscountPercentage?: number | null;
+                                /** @description Price after the base Subscribe & Save discount. Null when the product isn't offered with Subscribe & Save. */
+                                subscribeAndSaveDiscountPrice?: components["schemas"]["AmazonProductPrice"] | null;
+                                /** @description Maximum Subscribe & Save discount as a percentage (0-100), the higher tier Amazon offers for qualifying subscriptions. Null when not available. */
+                                subscribeAndSaveMaximumDiscountPercentage?: number | null;
+                                /** @description Price after the maximum Subscribe & Save discount. Null when not available. */
+                                subscribeAndSaveMaximumDiscountPrice?: components["schemas"]["AmazonProductPrice"] | null;
                                 seller?: {
                                     sellerId?: string;
                                     name?: string;
                                 };
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -524,6 +549,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -539,12 +580,9 @@ export interface operations {
                 /** @description The ASIN for a product (e.g. B0F7K8DPPT) */
                 asin: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -615,6 +653,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -630,12 +684,9 @@ export interface operations {
                 /** @description The GTIN (ISBN, UPC or EAN code) for a product */
                 gtin: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -706,6 +757,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -725,12 +792,9 @@ export interface operations {
                 /** @description The GTIN (ISBN, UPC or EAN code) for a product */
                 gtin?: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -757,6 +821,8 @@ export interface operations {
                                 }[];
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -793,6 +859,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -812,12 +894,9 @@ export interface operations {
                 /** @description The GTIN (ISBN, UPC or EAN code) for a product */
                 gtin?: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -876,6 +955,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -895,12 +990,9 @@ export interface operations {
                 /** @description The GTIN (ISBN, UPC or EAN code) for a product */
                 gtin?: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -958,6 +1050,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -977,7 +1085,7 @@ export interface operations {
                 /** @description The GTIN (ISBN, UPC or EAN code) for a product */
                 gtin?: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
                 /** @description Page number for paginated reviews (default 1) */
                 page?: number;
                 /** @description Only include reviews from verified purchasers */
@@ -986,12 +1094,12 @@ export interface operations {
                 rating?: "ALL" | "FIVE_STAR" | "FOUR_STAR" | "THREE_STAR" | "TWO_STAR" | "ONE_STAR";
                 /** @description Filter paginated reviews by search term */
                 search?: string;
+                /** @description Sort order (MOST_RECENT, TOP_REVIEWS). The values are named after the "Sort by" menu on Amazon's reviews page: MOST_RECENT is "Most recent" and TOP_REVIEWS is "Top reviews". Amazon calls them `recent` and `helpful` internally, in the page's `sortBy` URL parameter. */
+                sort?: "MOST_RECENT" | "TOP_REVIEWS";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-                /** @description Your signed-in Amazon session cookie string, required for paginated reviews. Sign in to Amazon in Chrome or Safari, open DevTools > Network, filter by "Doc", load a product page, and copy the full value of the request "Cookie" header. The account must match the Amazon domain being queried. The cookie is used only for this request and is never stored. */
-                AMAZON_COOKIE?: string;
+            header?: {
+                /** @description Your signed-in Amazon session cookie string, required on every page of paginated reviews. Sign in to Amazon in Chrome or Safari, open DevTools > Network, filter by "Doc", load a product page, and copy the full value of the request "Cookie" header. The account must match the Amazon domain being queried. The cookie is used only for this request and is never stored. */
+                AMAZON_COOKIE?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -1054,6 +1162,8 @@ export interface operations {
                                 };
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -1090,6 +1200,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -1109,11 +1235,11 @@ export interface operations {
                 /** @description The GTIN (ISBN, UPC or EAN code) for a product */
                 gtin?: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
+            header?: {
+                /** @description Your signed-in Amazon session cookie string, required on every page of paginated reviews. Sign in to Amazon in Chrome or Safari, open DevTools > Network, filter by "Doc", load a product page, and copy the full value of the request "Cookie" header. The account must match the Amazon domain being queried. The cookie is used only for this request and is never stored. */
+                AMAZON_COOKIE?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -1149,6 +1275,8 @@ export interface operations {
                                 }[];
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -1185,6 +1313,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -1204,14 +1348,11 @@ export interface operations {
                 /** @description The GTIN (ISBN, UPC or EAN code) for a product */
                 gtin?: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
                 /** @description The page number for offers results */
                 page?: number;
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1261,6 +1402,8 @@ export interface operations {
                                 } | null;
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -1297,6 +1440,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -1316,12 +1475,9 @@ export interface operations {
                 /** @description The GTIN (ISBN, UPC or EAN code) for a product */
                 gtin?: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1358,6 +1514,8 @@ export interface operations {
                                 } | null;
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -1394,6 +1552,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -1413,12 +1587,9 @@ export interface operations {
                 /** @description The GTIN (ISBN, UPC or EAN code) for a product */
                 gtin?: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1473,6 +1644,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -1492,12 +1679,9 @@ export interface operations {
                 /** @description The GTIN (ISBN, UPC or EAN code) for a product */
                 gtin?: string;
                 /** @description The domain for fetching product data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1553,6 +1737,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -1568,7 +1768,7 @@ export interface operations {
                 /** @description The search term for fetching search results */
                 searchTerm: string;
                 /** @description The domain for fetching search results data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
                 /** @description An optional Amazon browse-node ID used to filter search results. Any valid browse-node ID for the marketplace is accepted (not limited to the Categories endpoint taxonomy, and not interchangeable with Bestsellers slugs). */
                 categoryId?: string;
                 /** @description The page number requested for product results */
@@ -1584,10 +1784,7 @@ export interface operations {
                 /** @description Sort order (FEATURED, MOST_RECENT, PRICE_ASCENDING, PRICE_DESCENDING, AVERAGE_CUSTOMER_REVIEW) */
                 sort?: string;
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1627,6 +1824,8 @@ export interface operations {
                                 };
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -1649,6 +1848,22 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1678,14 +1893,11 @@ export interface operations {
                 /** @description The search term for fetching autocomplete results */
                 searchTerm: string;
                 /** @description The domain for fetching autocomplete data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
                 /** @description The search autocomplete_alias in the amazon url parameter */
                 category?: string;
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1703,6 +1915,8 @@ export interface operations {
                                 suggestion: string;
                             }[];
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -1725,6 +1939,22 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1752,12 +1982,9 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description The domain for fetching product category taxonomy, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1772,12 +1999,14 @@ export interface operations {
                     "application/json": {
                         data: {
                             amazonProductCategoryTaxonomy: {
-                                id: string;
+                                id: string | null;
                                 name: string;
                                 url: string;
                                 breadcrumbPath: string;
                             }[];
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -1800,6 +2029,22 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1829,16 +2074,13 @@ export interface operations {
                 /** @description A category ID returned by the Categories endpoint (typically numeric). This endpoint only supports IDs from that taxonomy — other Amazon browse-node IDs return a 400. To filter by an arbitrary browse-node ID, use the Search endpoint's categoryId parameter instead. */
                 categoryId: string;
                 /** @description The domain for fetching product category data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
                 /** @description The page number requested for product results */
                 page?: number;
                 /** @description Sort order (FEATURED, MOST_RECENT, PRICE_ASCENDING, PRICE_DESCENDING, AVERAGE_CUSTOMER_REVIEW) */
                 sort?: string;
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1879,6 +2121,8 @@ export interface operations {
                                 };
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -1915,6 +2159,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -1930,14 +2190,11 @@ export interface operations {
                 /** @description The Amazon seller ID (e.g. A2L77EE7U53NWQ, Amazon Resale on the US marketplace). Seller IDs are marketplace-specific; obtain a current one from a product response. A seller with no active listings returns seller details with an empty productResults list. */
                 sellerId: string;
                 /** @description The domain for fetching seller data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
                 /** @description The page number requested for product results */
                 page?: number;
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1974,6 +2231,8 @@ export interface operations {
                                 };
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -2010,6 +2269,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -2025,14 +2300,11 @@ export interface operations {
                 /** @description The asin ID for the author (e.g. B017M7UJX6) */
                 asin: string;
                 /** @description The domain for fetching author data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
                 /** @description The page number requested for book results */
                 page?: number;
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2071,6 +2343,8 @@ export interface operations {
                                 };
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -2093,6 +2367,22 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2120,7 +2410,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description The domain for fetching deals data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
                 /** @description The page number requested for product results */
                 page?: number;
                 /** @description Optionally limit the products results. Typically between 20-40 results will be available per page if no limit is applied. */
@@ -2133,10 +2423,7 @@ export interface operations {
                  */
                 categoryIds?: string;
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2157,7 +2444,6 @@ export interface operations {
                                         url?: string;
                                         asin?: string;
                                         price?: components["schemas"]["AmazonProductPrice"] | null;
-                                        recommendedRetailPrice?: components["schemas"]["AmazonProductPrice"] | null;
                                         mainImageUrl?: string;
                                         dealId?: string;
                                         dealUrl?: string;
@@ -2175,6 +2461,8 @@ export interface operations {
                                 };
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -2211,6 +2499,22 @@ export interface operations {
                     };
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
             /** @description Internal Server Error - request failed */
             500: {
                 headers: {
@@ -2224,7 +2528,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description The domain for fetching best sellers data, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
                 /** @description The page number requested for product results */
                 page?: number;
                 /** @description Optionally limit the products results. Typically between 20-50 results will be available per page if no limit is applied. */
@@ -2234,10 +2538,7 @@ export interface operations {
                 /** @description The Amazon URL of a best sellers page (required if categoryId is not provided), e.g. a url returned by the Bestseller Categories endpoint. The URL determines the marketplace, so the domain parameter is ignored when url is used. */
                 url?: string;
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2284,6 +2585,8 @@ export interface operations {
                                 };
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -2306,6 +2609,22 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2333,12 +2652,9 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description The domain for fetching best seller categories, defaults to US. */
-                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE";
+                domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
             };
-            header: {
-                /** @description API key for authentication */
-                "API-KEY": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2360,6 +2676,8 @@ export interface operations {
                                 }[];
                             };
                         };
+                        /** @description Only present on a partial response: one or more list items could not be retrieved and are `null` in `data`, while the remaining items are returned as usual. Absent when everything was retrieved. */
+                        errors?: components["schemas"]["PartialError"][];
                     };
                 };
             };
@@ -2382,6 +2700,22 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: false;
+                        errors: {
+                            code: number;
+                            message: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
