@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [3.2.1] - 2026-12-21
+
+### Changed
+
+- Updated xmcp and `@xmcp-dev/compiler` from 1.15.0 to 1.17.0. The tool roster, tool input schemas, and authentication are unchanged.
+
+### Security
+
+- Updated xmcp to 1.17.0, which includes 1.16.1: HTTP authentication and CORS handling are stricter, the Cloudflare JWT helper only accepts algorithms that match the configured key, and a Cloudflare worker whose middleware fails to load now rejects requests instead of serving them without it. This server authenticates in its own middleware and does not use the Cloudflare JWT helper.
+- xmcp 1.17.0 rejects requests that carry an `Origin` header unless `http.cors.origin` is set. This server already sets `http.cors.origin` to `"*"`, so browser clients that send an `Origin` header are still accepted, and responses still send `Access-Control-Allow-Origin: *`.
+- xmcp 1.17.0 enforces `http.bodySizeLimit` before parsing JSON. A request body larger than the limit is rejected with HTTP 413. The default limit is 10 MiB.
+
 ## [3.2.0] - 2026-12-15
 
 ### Added
@@ -176,7 +188,8 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.2.1...HEAD
+[3.2.1]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.2.0...v3.2.1
 [3.2.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.3...v3.2.0
 [3.1.3]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.2...v3.1.3
 [3.1.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.1...v3.1.2
