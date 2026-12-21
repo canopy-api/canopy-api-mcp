@@ -175,6 +175,7 @@ test("CORS preflight allows the headers MCP clients send", async () => {
     },
   });
   assert.ok(res.status === 204 || res.status === 200, `unexpected status ${res.status}`);
+  assert.equal(res.headers.get("access-control-allow-origin"), "*");
   const allowed = (res.headers.get("access-control-allow-headers") ?? "").toLowerCase();
   for (const h of [
     "authorization",
@@ -190,6 +191,16 @@ test("CORS preflight allows the headers MCP clients send", async () => {
   }
   const methods = (res.headers.get("access-control-allow-methods") ?? "").toUpperCase();
   assert.ok(methods.includes("POST"), "preflight missing POST");
+});
+
+test("POST with an Origin header is accepted when cors.origin is *", async () => {
+  // xmcp 1.17.0 rejects Origin-bearing requests unless http.cors.origin is set.
+  // This server configures origin "*", so a browser Origin must not become 403.
+  const res = await rpc(initBody, { Origin: "https://example.com" });
+  assert.equal(res.status, 401);
+  assert.equal(res.headers.get("access-control-allow-origin"), "*");
+  const body = await res.json();
+  assert.equal(body.error.code, -32001);
 });
 
 test("notifications are accepted without a session", async () => {
