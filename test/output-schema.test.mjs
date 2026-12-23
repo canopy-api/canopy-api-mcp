@@ -126,6 +126,62 @@ test("deals forwards categoryId only when set", async () => {
   assert.equal(url.searchParams.has("categoryIds"), false);
 });
 
+test("search and category forward sort=BEST_SELLERS and reject invalid sort values", async () => {
+  await checkTool(
+    "search_amazon_products",
+    { searchTerm: "wireless headphones", sort: "BEST_SELLERS" },
+    searchResponse,
+  );
+  let url = new URL(upstreamRequest.url);
+  assert.equal(url.pathname, "/api/amazon/search");
+  assert.equal(url.searchParams.get("sort"), "BEST_SELLERS");
+
+  const categoryBody = {
+    data: { amazonProductCategory: { productResults: { results: [] } } },
+  };
+  await checkTool(
+    "get_amazon_category",
+    { categoryId: "172282", sort: "BEST_SELLERS" },
+    categoryBody,
+  );
+  url = new URL(upstreamRequest.url);
+  assert.equal(url.pathname, "/api/amazon/category");
+  assert.equal(url.searchParams.get("sort"), "BEST_SELLERS");
+
+  for (const [name, args] of [
+    ["search_amazon_products", { searchTerm: "headphones", sort: "NOT_A_SORT" }],
+    ["get_amazon_category", { categoryId: "172282", sort: "NOT_A_SORT" }],
+  ]) {
+    upstreamRequest = null;
+    const response = await worker.dispatchFetch("http://localhost/mcp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "X-API-KEY": "fixture-key",
+        "mcp-protocol-version": "2025-06-18",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    });
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    const payload = response.headers.get("content-type")?.includes("text/event-stream")
+      ? text.split("\n").filter((line) => line.startsWith("data: ")).at(-1)?.slice(6)
+      : text;
+    const message = JSON.parse(payload);
+    assert.ok(
+      message.error || message.result?.isError === true,
+      `expected ${name} to reject invalid sort`,
+    );
+    assert.equal(upstreamRequest, null, `expected ${name} invalid sort to fail before calling upstream`);
+  }
+});
+
 test("search still accepts omitted fields and rejects malformed price/coupon values", async () => {
   const body = { data: { amazonProductSearchResults: { productResults: { results: [{}] } } } };
   await checkTool("search_amazon_products", { searchTerm: "headphones" }, body);

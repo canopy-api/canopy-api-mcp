@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-23
+
+### Added
+
+- `BEST_SELLERS` sort option in `search_amazon_products` and `get_amazon_category`, corresponding to Amazon's "Best Sellers" sort (`exact-aware-popularity-rank`). The `sort` parameter is now enumerated in the tool input schemas (`FEATURED`, `MOST_RECENT`, `PRICE_ASCENDING`, `PRICE_DESCENDING`, `AVERAGE_CUSTOMER_REVIEW`, `BEST_SELLERS`).
+
 ## [3.2.0] - 2026-12-15
 
 ### Added
@@ -176,7 +182,8 @@ The major version marks two removals: the top reviews tool, and the plugin files
 
 - First MCP server, with API-key authentication.
 
-[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.3.0...HEAD
+[3.3.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.3...v3.2.0
 [3.1.3]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.2...v3.1.3
 [3.1.2]: https://github.com/canopy-api/canopy-api-mcp/compare/v3.1.1...v3.1.2

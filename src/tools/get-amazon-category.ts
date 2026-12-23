@@ -3,12 +3,13 @@ import { type InferSchema, type ToolMetadata, type ToolExtraArguments } from "xm
 import { createApiClient } from "../api-client";
 import { getApiKey } from "../lib/api-key";
 import { domainParam } from "../lib/domains";
+import { sortParam } from "../lib/sort";
 
 export const schema = {
   categoryId: z.string().describe("The category ID, typically a number but may also be a string in certain cases"),
   domain: domainParam("The domain for fetching product category data, defaults to US"),
   page: z.number().optional().describe("The page number requested for product results"),
-  sort: z.string().optional().default("FEATURED").describe("Sort order (FEATURED, MOST_RECENT, PRICE_ASCENDING, PRICE_DESCENDING, AVERAGE_CUSTOMER_REVIEW)"),
+  sort: sortParam(),
 };
 
 export const metadata: ToolMetadata = {

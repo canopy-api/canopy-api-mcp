@@ -141,6 +141,24 @@ test("tool input schemas survive the zod -> JSON Schema conversion", async () =>
   assert.equal(deals.inputSchema.properties.categoryId?.type, "string");
   assert.equal(deals.inputSchema.properties.categoryIds, undefined);
   assert.ok(!(deals.inputSchema.required ?? []).includes("categoryId"));
+
+  const expectedSorts = [
+    "FEATURED",
+    "MOST_RECENT",
+    "PRICE_ASCENDING",
+    "PRICE_DESCENDING",
+    "AVERAGE_CUSTOMER_REVIEW",
+    "BEST_SELLERS",
+  ];
+  for (const toolName of ["search_amazon_products", "get_amazon_category"]) {
+    const tool = msg.result.tools.find((t) => t.name === toolName);
+    assert.ok(tool, `${toolName} missing`);
+    const sortProp = tool.inputSchema.properties.sort;
+    assert.deepEqual(sortProp?.enum, expectedSorts, `${toolName} sort enum mismatch`);
+    assert.equal(sortProp?.default, "FEATURED");
+    assert.match(sortProp?.description ?? "", /BEST_SELLERS/);
+    assert.match(sortProp?.description ?? "", /exact-aware-popularity-rank/);
+  }
 });
 
 test("tools/call forwards the request's API key to the Canopy API", async (t) => {
