@@ -3,6 +3,7 @@ import { type InferSchema, type ToolMetadata, type ToolExtraArguments } from "xm
 import { createApiClient } from "../api-client";
 import { getApiKey } from "../lib/api-key";
 import { domainParam } from "../lib/domains";
+import { sortParam } from "../lib/sort";
 import { widgetToolMeta } from "../lib/widget-meta";
 
 export const schema = {
@@ -14,7 +15,7 @@ export const schema = {
   minPrice: z.number().optional().describe("Minimum price filter"),
   maxPrice: z.number().optional().describe("Maximum price filter"),
   conditions: z.string().optional().describe("Product conditions (NEW, USED, RENEWED) - comma separated"),
-  sort: z.string().optional().default("FEATURED").describe("Sort order (FEATURED, MOST_RECENT, PRICE_ASCENDING, PRICE_DESCENDING, AVERAGE_CUSTOMER_REVIEW)"),
+  sort: sortParam(),
 };
 
 export const metadata: ToolMetadata = {

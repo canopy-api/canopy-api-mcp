@@ -1781,8 +1781,12 @@ export interface operations {
                 maxPrice?: number;
                 /** @description Product conditions (NEW, USED, RENEWED) - comma separated */
                 conditions?: string;
-                /** @description Sort order (FEATURED, MOST_RECENT, PRICE_ASCENDING, PRICE_DESCENDING, AVERAGE_CUSTOMER_REVIEW) */
-                sort?: string;
+                /** @description Custom search refinements as bracketed key-value pairs using refinement names and option values discovered from availableRefinements (e.g. refinements[brand]=Apple&refinements[reviews]=4%20Stars%20%26%20Up). URL-encode values that contain spaces or characters such as &. Repeat the key (refinements[brand]=Apple&refinements[brand]=Samsung) or use array brackets (refinements[brand][]=Apple&refinements[brand][]=Samsung) to pass multiple values for the same refinement. */
+                refinements?: {
+                    [key: string]: string | string[];
+                };
+                /** @description Sort order (FEATURED, MOST_RECENT, PRICE_ASCENDING, PRICE_DESCENDING, AVERAGE_CUSTOMER_REVIEW, BEST_SELLERS). The values correspond to Amazon's "Sort by" menu (`s` URL parameter): FEATURED (`relevanceblender`), MOST_RECENT (`date-desc-rank`), PRICE_ASCENDING (`price-asc-rank`), PRICE_DESCENDING (`price-desc-rank`), AVERAGE_CUSTOMER_REVIEW (`review-rank`), and BEST_SELLERS (`exact-aware-popularity-rank`). */
+                sort?: "FEATURED" | "MOST_RECENT" | "PRICE_ASCENDING" | "PRICE_DESCENDING" | "AVERAGE_CUSTOMER_REVIEW" | "BEST_SELLERS";
             };
             header?: never;
             path?: never;
@@ -2077,8 +2081,8 @@ export interface operations {
                 domain?: "US" | "UK" | "CA" | "DE" | "FR" | "IT" | "ES" | "AU" | "IN" | "MX" | "BR" | "JP" | "PL" | "AE" | "SG" | "NL" | "SE" | "BE" | "CN" | "EG" | "IE" | "SA" | "TR" | "ZA";
                 /** @description The page number requested for product results */
                 page?: number;
-                /** @description Sort order (FEATURED, MOST_RECENT, PRICE_ASCENDING, PRICE_DESCENDING, AVERAGE_CUSTOMER_REVIEW) */
-                sort?: string;
+                /** @description Sort order (FEATURED, MOST_RECENT, PRICE_ASCENDING, PRICE_DESCENDING, AVERAGE_CUSTOMER_REVIEW, BEST_SELLERS). The values correspond to Amazon's "Sort by" menu (`s` URL parameter): FEATURED (`relevanceblender`), MOST_RECENT (`date-desc-rank`), PRICE_ASCENDING (`price-asc-rank`), PRICE_DESCENDING (`price-desc-rank`), AVERAGE_CUSTOMER_REVIEW (`review-rank`), and BEST_SELLERS (`exact-aware-popularity-rank`). */
+                sort?: "FEATURED" | "MOST_RECENT" | "PRICE_ASCENDING" | "PRICE_DESCENDING" | "AVERAGE_CUSTOMER_REVIEW" | "BEST_SELLERS";
             };
             header?: never;
             path?: never;
