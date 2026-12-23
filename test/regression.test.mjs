@@ -156,6 +156,7 @@ test("tool input schemas survive the zod -> JSON Schema conversion", async () =>
     const sortProp = tool.inputSchema.properties.sort;
     assert.deepEqual(sortProp?.enum, expectedSorts, `${toolName} sort enum mismatch`);
     assert.equal(sortProp?.default, "FEATURED");
+    assert.ok(!(tool.inputSchema.required ?? []).includes("sort"), `${toolName} sort must stay optional`);
     assert.match(sortProp?.description ?? "", /BEST_SELLERS/);
     assert.match(sortProp?.description ?? "", /exact-aware-popularity-rank/);
   }

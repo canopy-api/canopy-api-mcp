@@ -10,7 +10,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
-- `BEST_SELLERS` sort option in `search_amazon_products` and `get_amazon_category`, corresponding to Amazon's "Best Sellers" sort (`exact-aware-popularity-rank`). The `sort` parameter is now enumerated in the tool input schemas (`FEATURED`, `MOST_RECENT`, `PRICE_ASCENDING`, `PRICE_DESCENDING`, `AVERAGE_CUSTOMER_REVIEW`, `BEST_SELLERS`).
+- `BEST_SELLERS` sort option in `search_amazon_products` and `get_amazon_category`, corresponding to Amazon's "Best Sellers" sort (`exact-aware-popularity-rank`).
+
+### Changed
+
+- The `sort` parameter of `search_amazon_products` and `get_amazon_category` is now an enum in the tool input schemas (`FEATURED`, `MOST_RECENT`, `PRICE_ASCENDING`, `PRICE_DESCENDING`, `AVERAGE_CUSTOMER_REVIEW`, `BEST_SELLERS`). Any other value is now rejected before the Canopy API is called; before, it was passed through. An empty string still means the default, `FEATURED`.
 
 ## [3.2.0] - 2026-12-15
 

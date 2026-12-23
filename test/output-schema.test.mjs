@@ -148,6 +148,12 @@ test("search and category forward sort=BEST_SELLERS and reject invalid sort valu
   assert.equal(url.pathname, "/api/amazon/category");
   assert.equal(url.searchParams.get("sort"), "BEST_SELLERS");
 
+  // Clients that send "" for an unset parameter get the default sort.
+  await checkTool("search_amazon_products", { searchTerm: "headphones", sort: "" }, searchResponse);
+  assert.equal(new URL(upstreamRequest.url).searchParams.get("sort"), "FEATURED");
+  await checkTool("get_amazon_category", { categoryId: "172282", sort: "" }, categoryBody);
+  assert.equal(new URL(upstreamRequest.url).searchParams.get("sort"), "FEATURED");
+
   for (const [name, args] of [
     ["search_amazon_products", { searchTerm: "headphones", sort: "NOT_A_SORT" }],
     ["get_amazon_category", { categoryId: "172282", sort: "NOT_A_SORT" }],
