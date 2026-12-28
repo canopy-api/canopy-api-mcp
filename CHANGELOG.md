@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Structured caller metadata (`apiKeyLast4`, `authMode`, `ip`, `userAgent`, `mcpMethod`, `tool`, `requestId`) on every `canopy_api` log line, plus `requestId` on `tool_call` logs, carried per request through `authInfo.extra`.
+- Internal tracing headers (`CANOPY-INTERNAL-SECRET`, `CANOPY-CLIENT-IP`, `CANOPY-CLIENT-SOURCE: mcp`, `CANOPY-REQUEST-ID`) on outbound calls to `rest.canopyapi.co` when the `CANOPY_INTERNAL_SECRET` Worker secret is configured; omitted when unset, and never copied from incoming client headers.
+- Structured `mcp_request_canceled` log lines on `request.signal` abort (with `enable_request_signal` enabled in `wrangler.jsonc`) recording `httpMethod`, `mcpMethod`, `tool`, `userAgent`, `ms`, and `requestId`.
+
+### Changed
+
+- `canopy_api` logs now route 5xx responses and fetch/parse errors to `console.error`, 4xx responses to `console.warn`, and 2xx responses to `console.log`, and strip the request's API key, internal secrets, and JWTs from logged error bodies and messages without changing tool responses.
+
 ## [3.3.0] - 2026-12-23
 
 ### Added

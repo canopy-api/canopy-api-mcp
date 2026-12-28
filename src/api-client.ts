@@ -1,4 +1,10 @@
 import type { paths } from "./types/api";
+import {
+  getApiKeyLast4,
+  redactSecrets,
+  type RequestContext,
+} from "./lib/request-context";
+import { getWorkerEnv } from "./lib/worker-env";
 
 // Base API configuration
 const API_BASE_URL = "https://rest.canopyapi.co";
@@ -20,16 +26,21 @@ function stripNulls(value: unknown): unknown {
   return value;
 }
 
+type LogLevel = "log" | "warn" | "error";
+
 // One structured log line per Canopy call (Workers observability indexes
-// JSON fields). Never includes the API key.
-function logApiCall(fields: Record<string, unknown>): void {
-  console.log(JSON.stringify({ event: "canopy_api", ...fields }));
+// JSON fields). Never includes the full API key or internal secrets.
+function logApiCall(level: LogLevel, fields: Record<string, unknown>): void {
+  console[level](JSON.stringify({ event: "canopy_api", ...fields }));
 }
 
 // Shape of a 200 response, enough to tell an empty result from an upstream
 // failure: which data roots came back null, GraphQL-style `errors`, and the
 // result count for paginated endpoints.
-function summarize(json: unknown): Record<string, unknown> {
+function summarize(
+  json: unknown,
+  secrets: ReadonlyArray<string | undefined>,
+): Record<string, unknown> {
   const body = json as { data?: Record<string, unknown> | null; errors?: unknown[] } | null;
   const data = body?.data;
   const summary: Record<string, unknown> = {};
@@ -43,9 +54,14 @@ function summarize(json: unknown): Record<string, unknown> {
     }
   }
   if (Array.isArray(body?.errors) && body.errors.length) {
-    summary.errors = JSON.stringify(body.errors).slice(0, 500);
+    summary.errors = redactSecrets(JSON.stringify(body.errors), secrets).slice(0, 500);
   }
   return summary;
+}
+
+function readEnvSecret(name: string): string | undefined {
+  const value = getWorkerEnv()[name];
+  return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 // Type helpers to extract path info
@@ -66,9 +82,11 @@ type ResponseData<P extends PathKeys> = GetOperation<P> extends {
 // API Client class
 export class CanopyApiClient {
   private apiKey: string;
+  private context: Partial<RequestContext>;
 
-  constructor(apiKey: string) {
+  constructor(apiKey: string, context: Partial<RequestContext> = {}) {
     this.apiKey = apiKey;
+    this.context = context;
   }
 
   // Generic method to make API calls using path from generated types
@@ -89,23 +107,62 @@ export class CanopyApiClient {
 
     const started = Date.now();
     const query = Object.fromEntries(url.searchParams);
+    const requestId = this.context.requestId ?? crypto.randomUUID();
+    const internalSecret = readEnvSecret("CANOPY_INTERNAL_SECRET");
+    const serviceRoleKey = readEnvSecret("SUPABASE_SERVICE_ROLE_KEY");
+    const secretsToRedact = [this.apiKey, internalSecret, serviceRoleKey];
+
+    const headers: Record<string, string> = {
+      "API-KEY": this.apiKey,
+      "Content-Type": "application/json",
+    };
+
+    if (internalSecret) {
+      headers["CANOPY-INTERNAL-SECRET"] = internalSecret;
+      if (this.context.ip) {
+        headers["CANOPY-CLIENT-IP"] = this.context.ip;
+      }
+      headers["CANOPY-CLIENT-SOURCE"] = "mcp";
+      headers["CANOPY-REQUEST-ID"] = requestId;
+    }
+
+    const baseLogFields = {
+      path,
+      query,
+      apiKeyLast4: getApiKeyLast4(this.apiKey),
+      authMode: this.context.authMode,
+      ip: this.context.ip,
+      userAgent: this.context.userAgent,
+      mcpMethod: this.context.mcpMethod,
+      tool: this.context.tool,
+      requestId,
+    };
+
     let response: Response;
     try {
       response = await fetch(url.toString(), {
         method: "GET",
-        headers: {
-          "API-KEY": this.apiKey,
-          "Content-Type": "application/json",
-        },
+        headers,
       });
     } catch (error) {
-      logApiCall({ path, query, ms: Date.now() - started, error: String(error) });
+      logApiCall("error", {
+        ...baseLogFields,
+        ms: Date.now() - started,
+        error: redactSecrets(String(error), secretsToRedact).slice(0, 500),
+      });
       throw error;
     }
 
     if (!response.ok) {
       const body = await response.text().catch(() => "");
-      logApiCall({ path, query, status: response.status, ms: Date.now() - started, body: body.slice(0, 500) });
+      const level: LogLevel =
+        response.status >= 500 ? "error" : response.status >= 400 ? "warn" : "log";
+      logApiCall(level, {
+        ...baseLogFields,
+        status: response.status,
+        ms: Date.now() - started,
+        body: redactSecrets(body, secretsToRedact).slice(0, 500),
+      });
       throw new Error(
         `API request failed: ${response.status} ${response.statusText}${
           body ? ` — ${body}` : ""
@@ -113,8 +170,25 @@ export class CanopyApiClient {
       );
     }
 
-    const json = await response.json();
-    logApiCall({ path, query, status: response.status, ms: Date.now() - started, ...summarize(json) });
+    let json: unknown;
+    try {
+      json = await response.json();
+    } catch (error) {
+      logApiCall("error", {
+        ...baseLogFields,
+        status: response.status,
+        ms: Date.now() - started,
+        error: redactSecrets(String(error), secretsToRedact).slice(0, 500),
+      });
+      throw error;
+    }
+
+    logApiCall("log", {
+      ...baseLogFields,
+      status: response.status,
+      ms: Date.now() - started,
+      ...summarize(json, secretsToRedact),
+    });
     return stripNulls(json) as ResponseData<P>;
   }
 
@@ -198,7 +272,10 @@ export class CanopyApiClient {
   }
 }
 
-// Factory function to create client with current API key
-export function createApiClient(apiKey: string): CanopyApiClient {
-  return new CanopyApiClient(apiKey);
+// Factory function to create client with current API key and request context
+export function createApiClient(
+  apiKey: string,
+  context?: Partial<RequestContext>
+): CanopyApiClient {
+  return new CanopyApiClient(apiKey, context);
 }

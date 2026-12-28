@@ -1,20 +1,11 @@
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from "jose";
+import { getWorkerEnv } from "./worker-env";
+
+export { getWorkerEnv };
 
 export const SUPABASE_URL = "https://tboibfpbpdexvgroofuz.supabase.co";
 export const SUPABASE_ISSUER = `${SUPABASE_URL}/auth/v1`;
 const SUPABASE_JWKS_URL = `${SUPABASE_ISSUER}/.well-known/jwks.json`;
-
-/**
- * The wrapper entry (worker-entry.ts) stashes the Worker env on globalThis
- * before delegating to the xmcp-built worker, because xmcp's WebMiddleware
- * does not receive env bindings.
- */
-export function getWorkerEnv(): Record<string, unknown> {
-  return (
-    (globalThis as { __CANOPY_WORKER_ENV?: Record<string, unknown> })
-      .__CANOPY_WORKER_ENV ?? {}
-  );
-}
 
 /**
  * A Canopy API key is a plain UUID; a Supabase access token is a JWT

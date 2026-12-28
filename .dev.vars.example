@@ -1,3 +1,9 @@
 # Copy to .dev.vars for local development (gitignored).
 # Production: wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env production
 SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
+
+# Optional: shared secret matching the Canopy REST and GraphQL workers.
+# When set, outbound REST calls include CANOPY-INTERNAL-SECRET, CANOPY-CLIENT-IP,
+# CANOPY-CLIENT-SOURCE, and CANOPY-REQUEST-ID. When unset, none of those headers are sent.
+# Production: wrangler secret put CANOPY_INTERNAL_SECRET --env production
+CANOPY_INTERNAL_SECRET=your-canopy-internal-secret
