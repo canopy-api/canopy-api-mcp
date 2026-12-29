@@ -1,10 +1,13 @@
 import type { paths } from "./types/api";
 import {
   getApiKeyLast4,
+  logStructured,
+  readEnvSecret,
+  redactLiteralSecrets,
   redactSecrets,
+  type LogLevel,
   type RequestContext,
 } from "./lib/request-context";
-import { getWorkerEnv } from "./lib/worker-env";
 
 // Base API configuration
 const API_BASE_URL = "https://rest.canopyapi.co";
@@ -26,12 +29,14 @@ function stripNulls(value: unknown): unknown {
   return value;
 }
 
-type LogLevel = "log" | "warn" | "error";
-
 // One structured log line per Canopy call (Workers observability indexes
-// JSON fields). Never includes the full API key or internal secrets.
-function logApiCall(level: LogLevel, fields: Record<string, unknown>): void {
-  console[level](JSON.stringify({ event: "canopy_api", ...fields }));
+// JSON fields). Never includes the full API key, JWTs, or internal secrets.
+function logApiCall(
+  level: LogLevel,
+  fields: Record<string, unknown>,
+  secrets: ReadonlyArray<string | undefined>,
+): void {
+  logStructured(level, { event: "canopy_api", ...fields }, secrets);
 }
 
 // Shape of a 200 response, enough to tell an empty result from an upstream
@@ -57,11 +62,6 @@ function summarize(
     summary.errors = redactSecrets(JSON.stringify(body.errors), secrets).slice(0, 500);
   }
   return summary;
-}
-
-function readEnvSecret(name: string): string | undefined {
-  const value = getWorkerEnv()[name];
-  return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 // Type helpers to extract path info
@@ -145,11 +145,15 @@ export class CanopyApiClient {
         headers,
       });
     } catch (error) {
-      logApiCall("error", {
-        ...baseLogFields,
-        ms: Date.now() - started,
-        error: redactSecrets(String(error), secretsToRedact).slice(0, 500),
-      });
+      logApiCall(
+        "error",
+        {
+          ...baseLogFields,
+          ms: Date.now() - started,
+          error: redactSecrets(String(error), secretsToRedact).slice(0, 500),
+        },
+        secretsToRedact,
+      );
       throw error;
     }
 
@@ -157,15 +161,22 @@ export class CanopyApiClient {
       const body = await response.text().catch(() => "");
       const level: LogLevel =
         response.status >= 500 ? "error" : response.status >= 400 ? "warn" : "log";
-      logApiCall(level, {
-        ...baseLogFields,
-        status: response.status,
-        ms: Date.now() - started,
-        body: redactSecrets(body, secretsToRedact).slice(0, 500),
-      });
+      logApiCall(
+        level,
+        {
+          ...baseLogFields,
+          status: response.status,
+          ms: Date.now() - started,
+          body: redactSecrets(body, secretsToRedact).slice(0, 500),
+        },
+        secretsToRedact,
+      );
+      const safeBodyForClient = internalSecret
+        ? redactLiteralSecrets(body, [internalSecret])
+        : body;
       throw new Error(
         `API request failed: ${response.status} ${response.statusText}${
-          body ? ` — ${body}` : ""
+          safeBodyForClient ? ` — ${safeBodyForClient}` : ""
         }`
       );
     }
@@ -174,21 +185,29 @@ export class CanopyApiClient {
     try {
       json = await response.json();
     } catch (error) {
-      logApiCall("error", {
-        ...baseLogFields,
-        status: response.status,
-        ms: Date.now() - started,
-        error: redactSecrets(String(error), secretsToRedact).slice(0, 500),
-      });
+      logApiCall(
+        "error",
+        {
+          ...baseLogFields,
+          status: response.status,
+          ms: Date.now() - started,
+          error: redactSecrets(String(error), secretsToRedact).slice(0, 500),
+        },
+        secretsToRedact,
+      );
       throw error;
     }
 
-    logApiCall("log", {
-      ...baseLogFields,
-      status: response.status,
-      ms: Date.now() - started,
-      ...summarize(json, secretsToRedact),
-    });
+    logApiCall(
+      "log",
+      {
+        ...baseLogFields,
+        status: response.status,
+        ms: Date.now() - started,
+        ...summarize(json, secretsToRedact),
+      },
+      secretsToRedact,
+    );
     return stripNulls(json) as ResponseData<P>;
   }
 

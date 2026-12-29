@@ -1,9 +1,11 @@
 // Tests for structured Canopy API logging, internal header forwarding,
 // cancellation logging, per-request concurrency isolation, and secret redaction.
 // Unit tests bundle src/*.ts directly with esbuild; end-to-end worker tests run
-// the built worker-entry.ts + worker.js inside Miniflare with outboundService.
+// the built worker-entry.ts + worker.js inside Miniflare with outboundService
+// and capture real Worker stdout/stderr logs.
 import { test, describe, before } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
@@ -13,6 +15,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SUPABASE_ISSUER = "https://tboibfpbpdexvgroofuz.supabase.co/auth/v1";
 const JWKS_URL = `${SUPABASE_ISSUER}/.well-known/jwks.json`;
 const SUPABASE_USERS_URL = "https://tboibfpbpdexvgroofuz.supabase.co/rest/v1/users";
+
+const wranglerConfig = JSON.parse(
+  readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"),
+);
 
 let apiClientMod;
 let middlewareMod;
@@ -114,6 +120,21 @@ async function parseRpc(res) {
   return JSON.parse(text);
 }
 
+function parseJsonLogLines(rawLines, eventName) {
+  const parsed = [];
+  for (const line of rawLines) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    try {
+      const obj = JSON.parse(trimmed);
+      if (!eventName || obj?.event === eventName) parsed.push(obj);
+    } catch {
+      // Non-JSON line
+    }
+  }
+  return parsed;
+}
+
 describe("CanopyApiClient logging, headers, and redaction", { concurrency: 1 }, () => {
   test("logs caller fields and routes 2xx -> console.log, 4xx -> console.warn, 5xx & fetch errors -> console.error", async () => {
     const apiKey = "123e4567-e89b-12d3-a456-426614179876";
@@ -148,19 +169,15 @@ describe("CanopyApiClient logging, headers, and redaction", { concurrency: 1 }, 
     try {
       const client = apiClientMod.createApiClient(apiKey, context);
 
-      // 200 -> console.log
       mode = "200";
       await client.getAmazonProduct({ asin: "B01HY0JA3G" });
 
-      // 404 -> console.warn
       mode = "404";
       await assert.rejects(() => client.getAmazonProduct({ asin: "B01HY0JA3G" }), /404 Not Found/);
 
-      // 502 -> console.error
       mode = "502";
       await assert.rejects(() => client.getAmazonProduct({ asin: "B01HY0JA3G" }), /502 Bad Gateway/);
 
-      // fetch error -> console.error
       mode = "throw";
       await assert.rejects(() => client.getAmazonProduct({ asin: "B01HY0JA3G" }), /network reset/);
 
@@ -208,21 +225,21 @@ describe("CanopyApiClient logging, headers, and redaction", { concurrency: 1 }, 
     }
   });
 
-  test("forwards internal headers only when CANOPY_INTERNAL_SECRET is set", async () => {
+  test("forwards internal headers only when CANOPY_INTERNAL_SECRET is non-empty after trimming", async () => {
     const apiKey = "00000000-0000-0000-0000-00000000abcd";
     const capturedHeaders = [];
     const logs = captureConsole();
     const restoreFetch = stubFetch(async (_url, init) => {
       capturedHeaders.push(new Headers(init.headers));
-      return new Response(JSON.stringify({ data: { amazonProduct: { asin: "B01HY0JA3G" } } }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
+      return new Response("upstream error with spaces", {
+        status: 500,
+        statusText: "Internal Server Error",
       });
     });
 
     try {
-      // 1. Secret set + IP present -> all four headers sent
-      let restoreEnv = setWorkerEnv({ CANOPY_INTERNAL_SECRET: "shared-secret-xyz" });
+      // 1. Secret set (with surrounding whitespace trimmed) + IP present -> all four headers sent
+      let restoreEnv = setWorkerEnv({ CANOPY_INTERNAL_SECRET: "  shared-secret-xyz  " });
       try {
         const client = apiClientMod.createApiClient(apiKey, {
           authMode: "oauth",
@@ -231,7 +248,7 @@ describe("CanopyApiClient logging, headers, and redaction", { concurrency: 1 }, 
           mcpMethod: "tools/call",
           tool: "get_amazon_product",
         });
-        await client.getAmazonProduct({ asin: "B01HY0JA3G" });
+        await assert.rejects(() => client.getAmazonProduct({ asin: "B01HY0JA3G" }));
       } finally {
         restoreEnv();
       }
@@ -243,7 +260,7 @@ describe("CanopyApiClient logging, headers, and redaction", { concurrency: 1 }, 
           authMode: "api_key",
           requestId: "ray-no-ip",
         });
-        await client.getAmazonProduct({ asin: "B01HY0JA3G" });
+        await assert.rejects(() => client.getAmazonProduct({ asin: "B01HY0JA3G" }));
       } finally {
         restoreEnv();
       }
@@ -256,39 +273,54 @@ describe("CanopyApiClient logging, headers, and redaction", { concurrency: 1 }, 
           ip: "198.51.100.7",
           requestId: "ray-no-secret",
         });
-        await client.getAmazonProduct({ asin: "B01HY0JA3G" });
+        await assert.rejects(() => client.getAmazonProduct({ asin: "B01HY0JA3G" }));
       } finally {
         restoreEnv();
       }
 
-      assert.equal(capturedHeaders.length, 3);
+      // 4. Whitespace-only secret -> treated as unset (no headers sent, spaces not redacted)
+      restoreEnv = setWorkerEnv({ CANOPY_INTERNAL_SECRET: "   " });
+      try {
+        const client = apiClientMod.createApiClient(apiKey, {
+          authMode: "api_key",
+          ip: "198.51.100.7",
+          requestId: "ray-whitespace-secret",
+        });
+        await assert.rejects(() => client.getAmazonProduct({ asin: "B01HY0JA3G" }));
+      } finally {
+        restoreEnv();
+      }
 
-      // Case 1
+      assert.equal(capturedHeaders.length, 4);
+
       assert.equal(capturedHeaders[0].get("CANOPY-INTERNAL-SECRET"), "shared-secret-xyz");
       assert.equal(capturedHeaders[0].get("CANOPY-CLIENT-IP"), "198.51.100.7");
       assert.equal(capturedHeaders[0].get("CANOPY-CLIENT-SOURCE"), "mcp");
       assert.equal(capturedHeaders[0].get("CANOPY-REQUEST-ID"), "ray-12345");
       assert.equal(capturedHeaders[0].get("API-KEY"), apiKey);
 
-      // Case 2
       assert.equal(capturedHeaders[1].get("CANOPY-INTERNAL-SECRET"), "shared-secret-xyz");
       assert.equal(capturedHeaders[1].get("CANOPY-CLIENT-IP"), null);
       assert.equal(capturedHeaders[1].get("CANOPY-CLIENT-SOURCE"), "mcp");
       assert.equal(capturedHeaders[1].get("CANOPY-REQUEST-ID"), "ray-no-ip");
 
-      // Case 3
-      assert.equal(capturedHeaders[2].get("CANOPY-INTERNAL-SECRET"), null);
-      assert.equal(capturedHeaders[2].get("CANOPY-CLIENT-IP"), null);
-      assert.equal(capturedHeaders[2].get("CANOPY-CLIENT-SOURCE"), null);
-      assert.equal(capturedHeaders[2].get("CANOPY-REQUEST-ID"), null);
-      assert.equal(capturedHeaders[2].get("API-KEY"), apiKey);
+      for (const idx of [2, 3]) {
+        assert.equal(capturedHeaders[idx].get("CANOPY-INTERNAL-SECRET"), null);
+        assert.equal(capturedHeaders[idx].get("CANOPY-CLIENT-IP"), null);
+        assert.equal(capturedHeaders[idx].get("CANOPY-CLIENT-SOURCE"), null);
+        assert.equal(capturedHeaders[idx].get("CANOPY-REQUEST-ID"), null);
+        assert.equal(capturedHeaders[idx].get("API-KEY"), apiKey);
+      }
+
+      const events = logs.jsonEvents("canopy_api");
+      assert.equal(events[3].data.body, "upstream error with spaces");
     } finally {
       restoreFetch();
       logs.restore();
     }
   });
 
-  test("redacts full API key (including across 500-char boundary), internal secrets, and JWTs from logs without changing thrown errors", async () => {
+  test("redacts API keys, internal secrets, and JWTs across body, query, userAgent, errors, and strips echoed internal secret from thrown errors", async () => {
     const apiKey = "super-secret-api-key-9f8e7d6c";
     const internalSecret = "canopy-internal-secret-top-secret";
     const serviceRoleKey = "supabase-service-role-secret-value";
@@ -301,25 +333,25 @@ describe("CanopyApiClient logging, headers, and redaction", { concurrency: 1 }, 
     });
 
     const responses = [
-      // Error body echoing raw API key, internal secret, service role key, and JWT
+      // 1. Error body echoing raw API key, internal secret, service role key, and JWT
       () =>
         new Response(
           `Key ${apiKey} is invalid (secret=${internalSecret}, role=${serviceRoleKey}, jwt=${fakeJwt})`,
           { status: 401, statusText: "Unauthorized" },
         ),
-      // Error body where API key straddles the 500-char slice boundary
+      // 2. Error body where API key straddles the 500-char slice boundary
       () =>
         new Response(`${"x".repeat(490)}${apiKey} trailing`, {
           status: 500,
           statusText: "Internal Server Error",
         }),
-      // 200 GraphQL response with errors echoing the API key
+      // 3. 200 GraphQL response with errors echoing the API key, plus key/JWT in query & userAgent
       () =>
         new Response(
           JSON.stringify({ data: null, errors: [{ message: `bad key ${apiKey}` }] }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
-      // Fetch error containing API key
+      // 4. Fetch error containing URL-encoded API key
       () => {
         throw new Error(`request failed for key=${encodeURIComponent("key with/slash+9999")}`);
       },
@@ -330,15 +362,17 @@ describe("CanopyApiClient logging, headers, and redaction", { concurrency: 1 }, 
     try {
       const client = apiClientMod.createApiClient(apiKey, {
         authMode: "api_key",
+        userAgent: `LeakyAgent/${apiKey} Bearer ${fakeJwt}`,
         requestId: "req-redact",
       });
 
-      // 1. Thrown error still contains the original upstream response body (unchanged tool response)
+      // 1. Thrown error keeps upstream API-key message but strips CANOPY_INTERNAL_SECRET
       await assert.rejects(
-        () => client.getAmazonProduct({ asin: "B01HY0JA3G" }),
+        () => client.getAmazonProduct({ asin: apiKey, url: fakeJwt }),
         (err) => {
           assert.match(err.message, /401 Unauthorized/);
-          assert.ok(err.message.includes(apiKey), "thrown error should keep original response text");
+          assert.ok(err.message.includes(apiKey), "thrown error should keep customer-facing upstream message");
+          assert.ok(!err.message.includes(internalSecret), "CANOPY_INTERNAL_SECRET must not leak to client error");
           return true;
         },
       );
@@ -346,8 +380,8 @@ describe("CanopyApiClient logging, headers, and redaction", { concurrency: 1 }, 
       // 2. Straddling 500-char boundary
       await assert.rejects(() => client.getAmazonProduct({ asin: "B01HY0JA3G" }), /500/);
 
-      // 3. 200 with GraphQL errors
-      await client.getAmazonProduct({ asin: "B01HY0JA3G" });
+      // 3. 200 with GraphQL errors + key in query & userAgent
+      await client.getAmazonProduct({ asin: apiKey, gtin: fakeJwt });
 
       // 4. URL-encoded API key in fetch error
       const slashKey = "key with/slash+9999";
@@ -369,9 +403,14 @@ describe("CanopyApiClient logging, headers, and redaction", { concurrency: 1 }, 
       const events = logs.jsonEvents("canopy_api");
       assert.equal(events.length, 4);
       assert.equal(events[0].data.apiKeyLast4, "7d6c");
+      assert.equal(events[0].data.query.asin, "[REDACTED]");
+      assert.equal(events[0].data.query.url, "[REDACTED]");
+      assert.equal(events[0].data.userAgent, "LeakyAgent/[REDACTED] Bearer [REDACTED]");
       assert.match(events[0].data.body, /\[REDACTED\]/);
       assert.ok(!events[1].data.body.includes(apiKey.slice(0, 12)), "partial API key leaked at 500-char boundary");
       assert.match(events[2].data.errors, /\[REDACTED\]/);
+      assert.equal(events[2].data.query.asin, "[REDACTED]");
+      assert.equal(events[2].data.query.gtin, "[REDACTED]");
       assert.match(events[3].data.error, /\[REDACTED\]/);
     } finally {
       restoreFetch();
@@ -388,13 +427,14 @@ describe("CanopyApiClient logging, headers, and redaction", { concurrency: 1 }, 
 });
 
 describe("Middleware request context, requestId, cancellation, and redaction", { concurrency: 1 }, () => {
-  test("populates authInfo.extra with cf-ray or UUID requestId and never leaks credentials or cookies", async () => {
+  test("populates authInfo.extra with cf-ray or UUID requestId and redacts API keys, JWTs, secrets, and cookies from tool_call logs", async () => {
     const apiKey = "123e4567-e89b-12d3-a456-426614174000";
+    const fakeJwt = "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1c2VyLTk5In0.sig_abc-123";
     const cookie = "session=super-secret-cookie-value";
     const logs = captureConsole();
 
     try {
-      // With cf-ray
+      // With cf-ray and secrets stuffed into tool args + User-Agent
       const ctx1 = { auth: undefined, setAuth(a) { this.auth = a; } };
       const req1 = new Request("https://mcp.canopyapi.co/mcp", {
         method: "POST",
@@ -402,7 +442,7 @@ describe("Middleware request context, requestId, cancellation, and redaction", {
           "Content-Type": "application/json",
           "CANOPY-API-KEY": apiKey,
           "CF-Connecting-IP": "198.51.100.10",
-          "User-Agent": "Cursor/0.50",
+          "User-Agent": `Cursor/0.50 ${apiKey}`,
           "cf-ray": "9988776655-IAD",
           Cookie: cookie,
           "CANOPY-INTERNAL-SECRET": "spoofed-secret",
@@ -414,7 +454,10 @@ describe("Middleware request context, requestId, cancellation, and redaction", {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "get_amazon_product", arguments: { asin: "B01HY0JA3G" } },
+          params: {
+            name: "get_amazon_product",
+            arguments: { asin: apiKey, apiKey, token: fakeJwt },
+          },
         }),
       });
       const res1 = await middlewareMod.default(req1, ctx1);
@@ -423,10 +466,23 @@ describe("Middleware request context, requestId, cancellation, and redaction", {
       assert.deepEqual(ctx1.auth.extra, {
         authMode: "api_key",
         ip: "198.51.100.10",
-        userAgent: "Cursor/0.50",
+        userAgent: `Cursor/0.50 ${apiKey}`,
         mcpMethod: "tools/call",
         tool: "get_amazon_product",
         requestId: "9988776655-IAD",
+      });
+
+      const toolCalls = logs.jsonEvents("tool_call");
+      assert.equal(toolCalls.length, 1);
+      assert.equal(toolCalls[0].data.apiKeyLast4, "4000");
+      assert.equal(toolCalls[0].data.authMode, "api_key");
+      assert.equal(toolCalls[0].data.ip, "198.51.100.10");
+      assert.equal(toolCalls[0].data.requestId, "9988776655-IAD");
+      assert.equal(toolCalls[0].data.userAgent, "Cursor/0.50 [REDACTED]");
+      assert.deepEqual(toolCalls[0].data.args, {
+        asin: "[REDACTED]",
+        apiKey: "[REDACTED]",
+        token: "[REDACTED]",
       });
 
       // Without cf-ray -> UUID fallback
@@ -450,15 +506,16 @@ describe("Middleware request context, requestId, cancellation, and redaction", {
       assert.equal(ctx2.auth.extra.tool, undefined);
 
       const allLogs = logs.entries.map((e) => e.text).join("\n");
-      assert.ok(!allLogs.includes(apiKey), "API key leaked in middleware logs");
-      assert.ok(!allLogs.includes(cookie), "Cookie leaked in middleware logs");
-      assert.ok(!allLogs.includes("spoofed-secret"), "Incoming secret leaked in middleware logs");
+      for (const forbidden of [apiKey, fakeJwt, cookie, "spoofed-secret"]) {
+        assert.ok(!allLogs.includes(forbidden), `sensitive value leaked in middleware logs: ${forbidden}`);
+      }
     } finally {
       logs.restore();
     }
   });
 
-  test("logs one structured mcp_request_canceled line when request.signal aborts, and skips after early 401", async () => {
+  test("logs one structured mcp_request_canceled line with caller fields when request.signal aborts, and skips after early 401", async () => {
+    const apiKey = "test-api-key-5555";
     const logs = captureConsole();
     try {
       // 1. Authenticated request aborted mid-flight
@@ -469,8 +526,9 @@ describe("Middleware request context, requestId, cancellation, and redaction", {
         signal: ac1.signal,
         headers: {
           "Content-Type": "application/json",
-          "X-API-KEY": "test-api-key-5555",
-          "User-Agent": "TestClient/2.0",
+          "X-API-KEY": apiKey,
+          "CF-Connecting-IP": "198.51.100.55",
+          "User-Agent": `TestClient/2.0 ${apiKey}`,
           "cf-ray": "cancel-ray-1",
         },
         body: JSON.stringify({
@@ -502,32 +560,69 @@ describe("Middleware request context, requestId, cancellation, and redaction", {
       assert.equal(canceled[0].data.httpMethod, "POST");
       assert.equal(canceled[0].data.mcpMethod, "tools/call");
       assert.equal(canceled[0].data.tool, "search_amazon_products");
-      assert.equal(canceled[0].data.userAgent, "TestClient/2.0");
+      assert.equal(canceled[0].data.apiKeyLast4, "5555");
+      assert.equal(canceled[0].data.authMode, "api_key");
+      assert.equal(canceled[0].data.ip, "198.51.100.55");
+      assert.equal(canceled[0].data.userAgent, "TestClient/2.0 [REDACTED]");
       assert.equal(canceled[0].data.requestId, "cancel-ray-1");
       assert.equal(typeof canceled[0].data.ms, "number");
+      assert.ok(!canceled[0].raw.includes(apiKey), "API key leaked in cancel log");
     } finally {
       logs.restore();
     }
   });
 });
 
-describe("End-to-end Worker header forwarding, OAuth context, and concurrency isolation", { concurrency: 1 }, () => {
-  function createWorker({ bindings = {}, outboundService }) {
-    return new Miniflare(
+describe("End-to-end built Worker logs, header forwarding, OAuth, cancellation, and concurrency", { concurrency: 1 }, () => {
+  test("wrangler.jsonc enables enable_request_signal", () => {
+    assert.ok(
+      Array.isArray(wranglerConfig.compatibility_flags) &&
+        wranglerConfig.compatibility_flags.includes("enable_request_signal"),
+      "wrangler.jsonc must include enable_request_signal in compatibility_flags",
+    );
+  });
+
+  function createWorker({ bindings = {}, outboundService, extraWorkers = [] }) {
+    const rawLogs = [];
+
+    const mf = new Miniflare(
       convertV4MiniflareOptions({
-        modules: true,
-        script: bundledWorkerEntry,
-        compatibilityDate: "2025-06-17",
-        compatibilityFlags: ["nodejs_compat", "enable_request_signal"],
         cf: false,
-        bindings,
-        outboundService,
+        handleStructuredLogs(log) {
+          rawLogs.push(log);
+        },
+        workers: [
+          {
+            name: "canopy-mcp",
+            modules: true,
+            script: bundledWorkerEntry,
+            compatibilityDate: wranglerConfig.compatibility_date,
+            compatibilityFlags: wranglerConfig.compatibility_flags,
+            bindings,
+            outboundService,
+          },
+          ...extraWorkers,
+        ],
       }),
     );
+
+    return {
+      mf,
+      async readLogs(eventName) {
+        await new Promise((r) => setTimeout(r, 40));
+        return parseJsonLogLines(
+          rawLogs.map((l) => l.message),
+          eventName,
+        );
+      },
+      rawText() {
+        return rawLogs.map((l) => l.message).join("\n");
+      },
+    };
   }
 
-  function toolCall(worker, { name, arguments: args }, headers = {}) {
-    return worker.dispatchFetch("http://localhost/mcp", {
+  function toolCall(mf, { name, arguments: args }, headers = {}) {
+    return mf.dispatchFetch("http://localhost/mcp", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -557,20 +652,19 @@ describe("End-to-end Worker header forwarding, OAuth context, and concurrency is
     };
 
     // A. With CANOPY_INTERNAL_SECRET configured
-    const workerWithSecret = createWorker({
+    const w1 = createWorker({
       bindings: { CANOPY_INTERNAL_SECRET: "prod-shared-secret" },
       outboundService: outbound,
     });
     try {
       const res = await toolCall(
-        workerWithSecret,
+        w1.mf,
         { name: "get_amazon_product", arguments: { asin: "B01HY0JA3G" } },
         {
           "CANOPY-API-KEY": "customer-api-key-1111",
           "CF-Connecting-IP": "198.51.100.88",
           "cf-ray": "ray-edge-111",
           "User-Agent": "MCPClient/1.0",
-          // Spoofed headers that must NEVER be copied
           "CANOPY-INTERNAL-SECRET": "attacker-secret",
           "CANOPY-CLIENT-IP": "10.0.0.1",
           "CANOPY-CLIENT-SOURCE": "attacker",
@@ -581,9 +675,8 @@ describe("End-to-end Worker header forwarding, OAuth context, and concurrency is
       const rpc = await parseRpc(res);
       assert.equal(rpc.result.structuredContent.data.amazonProduct.asin, "B01HY0JA3G");
 
-      // Without cf-ray -> generates UUID
       const resNoRay = await toolCall(
-        workerWithSecret,
+        w1.mf,
         { name: "get_amazon_product", arguments: { asin: "B01HY0JA3G" } },
         {
           "CANOPY-API-KEY": "customer-api-key-2222",
@@ -594,18 +687,30 @@ describe("End-to-end Worker header forwarding, OAuth context, and concurrency is
       assert.equal(resNoRay.status, 200);
       const rpcNoRay = await parseRpc(resNoRay);
       assert.equal(rpcNoRay.result.structuredContent.data.amazonProduct.asin, "B01HY0JA3G");
+
+      const apiLogs = await w1.readLogs("canopy_api");
+      assert.equal(apiLogs.length, 2);
+      assert.equal(apiLogs[0].apiKeyLast4, "1111");
+      assert.equal(apiLogs[0].authMode, "api_key");
+      assert.equal(apiLogs[0].ip, "198.51.100.88");
+      assert.equal(apiLogs[0].userAgent, "MCPClient/1.0");
+      assert.equal(apiLogs[0].mcpMethod, "tools/call");
+      assert.equal(apiLogs[0].tool, "get_amazon_product");
+      assert.equal(apiLogs[0].requestId, "ray-edge-111");
+      assert.ok(!w1.rawText().includes("customer-api-key-1111"));
+      assert.ok(!w1.rawText().includes("prod-shared-secret"));
     } finally {
-      await workerWithSecret.dispose();
+      await w1.mf.dispose();
     }
 
     // B. Without CANOPY_INTERNAL_SECRET configured
-    const workerWithoutSecret = createWorker({
+    const w2 = createWorker({
       bindings: {},
       outboundService: outbound,
     });
     try {
       const res = await toolCall(
-        workerWithoutSecret,
+        w2.mf,
         { name: "get_amazon_product", arguments: { asin: "B01HY0JA3G" } },
         {
           "CANOPY-API-KEY": "customer-api-key-3333",
@@ -621,26 +726,23 @@ describe("End-to-end Worker header forwarding, OAuth context, and concurrency is
       const rpc = await parseRpc(res);
       assert.equal(rpc.result.structuredContent.data.amazonProduct.asin, "B01HY0JA3G");
     } finally {
-      await workerWithoutSecret.dispose();
+      await w2.mf.dispose();
     }
 
     assert.equal(outboundCalls.length, 3);
 
-    // Call 1: with secret + cf-ray, spoofed headers overwritten/ignored
     assert.equal(outboundCalls[0].headers["api-key"], "customer-api-key-1111");
     assert.equal(outboundCalls[0].headers["canopy-internal-secret"], "prod-shared-secret");
     assert.equal(outboundCalls[0].headers["canopy-client-ip"], "198.51.100.88");
     assert.equal(outboundCalls[0].headers["canopy-client-source"], "mcp");
     assert.equal(outboundCalls[0].headers["canopy-request-id"], "ray-edge-111");
 
-    // Call 2: with secret + no cf-ray -> UUID generated (not spoofed-id)
     assert.equal(outboundCalls[1].headers["canopy-internal-secret"], "prod-shared-secret");
     assert.equal(outboundCalls[1].headers["canopy-client-ip"], "198.51.100.89");
     assert.equal(outboundCalls[1].headers["canopy-client-source"], "mcp");
     assert.match(outboundCalls[1].headers["canopy-request-id"], UUID_RE);
     assert.notEqual(outboundCalls[1].headers["canopy-request-id"], "spoofed-id");
 
-    // Call 3: without secret -> none of the 4 headers sent
     assert.equal(outboundCalls[2].headers["api-key"], "customer-api-key-3333");
     assert.equal(outboundCalls[2].headers["canopy-internal-secret"], undefined);
     assert.equal(outboundCalls[2].headers["canopy-client-ip"], undefined);
@@ -648,7 +750,7 @@ describe("End-to-end Worker header forwarding, OAuth context, and concurrency is
     assert.equal(outboundCalls[2].headers["canopy-request-id"], undefined);
   });
 
-  test("OAuth JWT requests resolve user API key and forward internal headers to Canopy", async () => {
+  test("OAuth JWT and concurrent API-key request overlapping mid-middleware keep headers and Worker logs isolated", async () => {
     const { publicKey, privateKey } = await generateKeyPair("ES256", { extractable: true });
     const jwk = await exportJWK(publicKey);
     jwk.kid = "oauth-test-kid";
@@ -663,107 +765,203 @@ describe("End-to-end Worker header forwarding, OAuth context, and concurrency is
       .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
       .sign(privateKey);
 
-    let canopyCall;
-    const worker = createWorker({
+    // Barrier: hold the OAuth request inside Supabase user lookup until the
+    // second (API-key) request has finished end-to-end in the same isolate.
+    let oauthEnteredLookup;
+    const oauthLookupStarted = new Promise((r) => { oauthEnteredLookup = r; });
+    let releaseOauthLookup;
+    const oauthLookupReleased = new Promise((r) => { releaseOauthLookup = r; });
+
+    const seenByAsin = new Map();
+    const w = createWorker({
       bindings: {
-        SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key",
+        SUPABASE_SERVICE_ROLE_KEY: "test-service-role-secret",
         CANOPY_INTERNAL_SECRET: "oauth-internal-secret",
       },
-      outboundService(request) {
+      async outboundService(request) {
         if (request.url === JWKS_URL) {
           return MfResponse.json({ keys: [jwk] });
         }
         if (request.url.startsWith(SUPABASE_USERS_URL)) {
+          oauthEnteredLookup();
+          await oauthLookupReleased;
           return MfResponse.json([{ api_key: "resolved-oauth-api-key-7777" }]);
         }
         if (request.url.startsWith("https://rest.canopyapi.co/")) {
-          canopyCall = {
-            url: request.url,
-            headers: Object.fromEntries(request.headers.entries()),
-          };
-          return MfResponse.json({ data: { amazonProduct: { asin: "B01HY0JA3G" } } });
+          const asin = new URL(request.url).searchParams.get("asin");
+          seenByAsin.set(asin, Object.fromEntries(request.headers.entries()));
+          return MfResponse.json({ data: { amazonProduct: { asin } } });
         }
         throw new Error(`unexpected outbound URL: ${request.url}`);
       },
     });
 
     try {
-      const res = await toolCall(
-        worker,
-        { name: "get_amazon_product", arguments: { asin: "B01HY0JA3G" } },
+      // Start OAuth request first; wait until it is paused mid-middleware.
+      const oauthPromise = toolCall(
+        w.mf,
+        { name: "get_amazon_product", arguments: { asin: "ASIN_OAUTH" } },
         {
           Authorization: `Bearer ${jwt}`,
           "CF-Connecting-IP": "203.0.113.99",
+          "User-Agent": "OAuthClient/1.0",
           "cf-ray": "oauth-ray-777",
         },
+      ).then(async (res) => {
+        assert.equal(res.status, 200);
+        return parseRpc(res);
+      });
+
+      await oauthLookupStarted;
+
+      // While OAuth request is paused in middleware, run API-key request to completion.
+      const apiKeyRes = await toolCall(
+        w.mf,
+        { name: "get_amazon_product", arguments: { asin: "ASIN_APIKEY" } },
+        {
+          "CANOPY-API-KEY": "customer-two-key-2222",
+          "CF-Connecting-IP": "198.51.100.2",
+          "User-Agent": "ApiKeyClient/2.0",
+          "cf-ray": "apikey-ray-222",
+        },
       );
-      assert.equal(res.status, 200);
-      const rpc = await parseRpc(res);
-      assert.equal(rpc.result.structuredContent.data.amazonProduct.asin, "B01HY0JA3G");
-      assert.ok(canopyCall, "Canopy API was not called");
-      assert.equal(canopyCall.headers["api-key"], "resolved-oauth-api-key-7777");
-      assert.equal(canopyCall.headers["canopy-internal-secret"], "oauth-internal-secret");
-      assert.equal(canopyCall.headers["canopy-client-ip"], "203.0.113.99");
-      assert.equal(canopyCall.headers["canopy-client-source"], "mcp");
-      assert.equal(canopyCall.headers["canopy-request-id"], "oauth-ray-777");
+      assert.equal(apiKeyRes.status, 200);
+      const apiKeyRpc = await parseRpc(apiKeyRes);
+      assert.equal(apiKeyRpc.result.structuredContent.data.amazonProduct.asin, "ASIN_APIKEY");
+
+      // Now let the OAuth request resume and finish.
+      releaseOauthLookup();
+      const oauthRpc = await oauthPromise;
+      assert.equal(oauthRpc.result.structuredContent.data.amazonProduct.asin, "ASIN_OAUTH");
+
+      // Verify outbound headers for both requests
+      assert.equal(seenByAsin.get("ASIN_OAUTH")["api-key"], "resolved-oauth-api-key-7777");
+      assert.equal(seenByAsin.get("ASIN_OAUTH")["canopy-internal-secret"], "oauth-internal-secret");
+      assert.equal(seenByAsin.get("ASIN_OAUTH")["canopy-client-ip"], "203.0.113.99");
+      assert.equal(seenByAsin.get("ASIN_OAUTH")["canopy-client-source"], "mcp");
+      assert.equal(seenByAsin.get("ASIN_OAUTH")["canopy-request-id"], "oauth-ray-777");
+
+      assert.equal(seenByAsin.get("ASIN_APIKEY")["api-key"], "customer-two-key-2222");
+      assert.equal(seenByAsin.get("ASIN_APIKEY")["canopy-client-ip"], "198.51.100.2");
+      assert.equal(seenByAsin.get("ASIN_APIKEY")["canopy-request-id"], "apikey-ray-222");
+
+      // Verify actual built Worker canopy_api log lines (including authMode: "oauth")
+      const apiLogs = await w.readLogs("canopy_api");
+      const oauthLog = apiLogs.find((l) => l.query?.asin === "ASIN_OAUTH");
+      const apiKeyLog = apiLogs.find((l) => l.query?.asin === "ASIN_APIKEY");
+      assert.ok(oauthLog, "missing canopy_api log for OAuth request");
+      assert.ok(apiKeyLog, "missing canopy_api log for API-key request");
+
+      assert.equal(oauthLog.authMode, "oauth");
+      assert.equal(oauthLog.apiKeyLast4, "7777");
+      assert.equal(oauthLog.ip, "203.0.113.99");
+      assert.equal(oauthLog.userAgent, "OAuthClient/1.0");
+      assert.equal(oauthLog.mcpMethod, "tools/call");
+      assert.equal(oauthLog.tool, "get_amazon_product");
+      assert.equal(oauthLog.requestId, "oauth-ray-777");
+
+      assert.equal(apiKeyLog.authMode, "api_key");
+      assert.equal(apiKeyLog.apiKeyLast4, "2222");
+      assert.equal(apiKeyLog.ip, "198.51.100.2");
+      assert.equal(apiKeyLog.userAgent, "ApiKeyClient/2.0");
+      assert.equal(apiKeyLog.mcpMethod, "tools/call");
+      assert.equal(apiKeyLog.tool, "get_amazon_product");
+      assert.equal(apiKeyLog.requestId, "apikey-ray-222");
+
+      // Never leak secrets or JWT into Worker logs
+      const raw = w.rawText();
+      for (const secret of [
+        jwt,
+        "resolved-oauth-api-key-7777",
+        "customer-two-key-2222",
+        "test-service-role-secret",
+        "oauth-internal-secret",
+      ]) {
+        assert.ok(!raw.includes(secret), `sensitive value leaked into built Worker logs: ${secret}`);
+      }
     } finally {
-      await worker.dispose();
+      await w.mf.dispose();
     }
   });
 
-  test("concurrent requests in the same isolate keep per-request key, IP, and requestId isolated", async () => {
-    const seen = new Map();
-    const worker = createWorker({
-      bindings: { CANOPY_INTERNAL_SECRET: "concurrent-secret" },
-      async outboundService(request) {
-        const url = new URL(request.url);
-        const asin = url.searchParams.get("asin");
-        // Delay the first request so the second request runs while the first is in flight
-        if (asin === "ASIN_FIRST") {
-          await new Promise((r) => setTimeout(r, 80));
-        }
-        seen.set(asin, Object.fromEntries(request.headers.entries()));
-        return MfResponse.json({ data: { amazonProduct: { asin } } });
+  test("aborting an in-flight tool call via a Worker service binding emits one mcp_request_canceled line with caller fields", async () => {
+    let releaseUpstream;
+    const upstreamStarted = new Promise((resolve) => {
+      releaseUpstream = resolve;
+    });
+
+    const callerScript = `
+      export default {
+        async fetch(_request, env) {
+          const ac = new AbortController();
+          setTimeout(() => ac.abort("client-cancel"), 60);
+          try {
+            const res = await env.MCP.fetch("http://localhost/mcp", {
+              method: "POST",
+              signal: ac.signal,
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json, text/event-stream",
+                "mcp-protocol-version": "2025-06-18",
+                "CANOPY-API-KEY": "cancel-customer-key-8888",
+                "CF-Connecting-IP": "198.51.100.77",
+                "User-Agent": "CancelBot/1.0",
+                "cf-ray": "cancel-worker-ray-888",
+              },
+              body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "tools/call",
+                params: { name: "get_amazon_product", arguments: { asin: "B01HY0JA3G" } },
+              }),
+            });
+            await res.text();
+            return new Response("completed");
+          } catch {
+            return new Response("aborted");
+          }
+        },
+      };
+    `;
+
+    const w = createWorker({
+      bindings: {},
+      async outboundService() {
+        await new Promise((r) => setTimeout(r, 300));
+        releaseUpstream();
+        return MfResponse.json({ data: { amazonProduct: { asin: "B01HY0JA3G" } } });
       },
+      extraWorkers: [
+        {
+          name: "caller",
+          modules: true,
+          script: callerScript,
+          compatibilityDate: wranglerConfig.compatibility_date,
+          compatibilityFlags: wranglerConfig.compatibility_flags,
+          serviceBindings: { MCP: "canopy-mcp" },
+        },
+      ],
     });
 
     try {
-      const [res1, res2] = await Promise.all([
-        toolCall(
-          worker,
-          { name: "get_amazon_product", arguments: { asin: "ASIN_FIRST" } },
-          {
-            "CANOPY-API-KEY": "customer-one-key-1111",
-            "CF-Connecting-IP": "198.51.100.1",
-            "cf-ray": "ray-first-111",
-          },
-        ),
-        toolCall(
-          worker,
-          { name: "get_amazon_product", arguments: { asin: "ASIN_SECOND" } },
-          {
-            "CANOPY-API-KEY": "customer-two-key-2222",
-            "CF-Connecting-IP": "198.51.100.2",
-            "cf-ray": "ray-second-222",
-          },
-        ),
-      ]);
+      const caller = await w.mf.getWorker("caller");
+      const res = await caller.fetch("http://localhost/");
+      assert.equal(await res.text(), "aborted");
 
-      assert.equal(res1.status, 200);
-      assert.equal(res2.status, 200);
-      const [rpc1, rpc2] = await Promise.all([parseRpc(res1), parseRpc(res2)]);
-      assert.equal(rpc1.result.structuredContent.data.amazonProduct.asin, "ASIN_FIRST");
-      assert.equal(rpc2.result.structuredContent.data.amazonProduct.asin, "ASIN_SECOND");
-
-      assert.equal(seen.get("ASIN_FIRST")["api-key"], "customer-one-key-1111");
-      assert.equal(seen.get("ASIN_FIRST")["canopy-client-ip"], "198.51.100.1");
-      assert.equal(seen.get("ASIN_FIRST")["canopy-request-id"], "ray-first-111");
-
-      assert.equal(seen.get("ASIN_SECOND")["api-key"], "customer-two-key-2222");
-      assert.equal(seen.get("ASIN_SECOND")["canopy-client-ip"], "198.51.100.2");
-      assert.equal(seen.get("ASIN_SECOND")["canopy-request-id"], "ray-second-222");
+      const canceled = await w.readLogs("mcp_request_canceled");
+      assert.equal(canceled.length, 1);
+      assert.equal(canceled[0].httpMethod, "POST");
+      assert.equal(canceled[0].mcpMethod, "tools/call");
+      assert.equal(canceled[0].tool, "get_amazon_product");
+      assert.equal(canceled[0].apiKeyLast4, "8888");
+      assert.equal(canceled[0].authMode, "api_key");
+      assert.equal(canceled[0].ip, "198.51.100.77");
+      assert.equal(canceled[0].userAgent, "CancelBot/1.0");
+      assert.equal(canceled[0].requestId, "cancel-worker-ray-888");
+      assert.equal(typeof canceled[0].ms, "number");
+      assert.ok(!w.rawText().includes("cancel-customer-key-8888"));
     } finally {
-      await worker.dispose();
+      await w.mf.dispose();
     }
   });
 });

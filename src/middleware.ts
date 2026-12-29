@@ -1,6 +1,11 @@
 import { type WebMiddleware } from "xmcp";
 import { wwwAuthenticate } from "./lib/oauth-metadata";
-import { resolveRequestId, type AuthMode } from "./lib/request-context";
+import {
+  getApiKeyLast4,
+  logStructured,
+  resolveRequestId,
+  type AuthMode,
+} from "./lib/request-context";
 import {
   looksLikeJwt,
   resolveApiKeyForUser,
@@ -123,9 +128,18 @@ const middleware: WebMiddleware = async (request, context) => {
   const requestId = resolveRequestId(request.headers);
   const userAgent = request.headers.get("User-Agent") || undefined;
   const ip = request.headers.get("CF-Connecting-IP")?.trim() || undefined;
+  const credential = extractCredential(request.headers);
+
+  // Per-request secrets used only for log redaction (never logged).
+  const requestSecrets: Array<string | undefined> = [credential?.value];
 
   const initialMethod = request.headers.get("mcp-method")?.trim() || undefined;
-  const requestMeta: { mcpMethod?: string; tool?: string } = {
+  const requestMeta: {
+    mcpMethod?: string;
+    tool?: string;
+    authMode?: AuthMode;
+    apiKeyLast4?: string;
+  } = {
     mcpMethod: initialMethod,
     tool:
       initialMethod === "tools/call"
@@ -137,16 +151,21 @@ const middleware: WebMiddleware = async (request, context) => {
   const logCanceled = () => {
     if (cancelLogged) return;
     cancelLogged = true;
-    console.log(
-      JSON.stringify({
+    logStructured(
+      "log",
+      {
         event: "mcp_request_canceled",
         httpMethod: request.method,
         mcpMethod: requestMeta.mcpMethod,
         tool: requestMeta.tool,
+        apiKeyLast4: requestMeta.apiKeyLast4,
+        authMode: requestMeta.authMode,
+        ip,
         userAgent,
         ms: Date.now() - started,
         requestId,
-      }),
+      },
+      requestSecrets,
     );
   };
 
@@ -164,20 +183,6 @@ const middleware: WebMiddleware = async (request, context) => {
   const parsed = await inspectMcpRequest(request);
   requestMeta.mcpMethod = parsed.mcpMethod;
   requestMeta.tool = parsed.tool;
-
-  for (const call of parsed.toolCalls) {
-    console.log(
-      JSON.stringify({
-        event: "tool_call",
-        tool: call.tool,
-        args: call.args,
-        userAgent,
-        requestId,
-      }),
-    );
-  }
-
-  const credential = extractCredential(request.headers);
 
   if (!credential) {
     return reject(
@@ -251,6 +256,28 @@ const middleware: WebMiddleware = async (request, context) => {
     }
     apiKey = lookup.apiKey;
     authMode = "oauth";
+    requestSecrets.push(apiKey);
+  }
+
+  const apiKeyLast4 = getApiKeyLast4(apiKey);
+  requestMeta.authMode = authMode;
+  requestMeta.apiKeyLast4 = apiKeyLast4;
+
+  for (const call of parsed.toolCalls) {
+    logStructured(
+      "log",
+      {
+        event: "tool_call",
+        tool: call.tool,
+        args: call.args,
+        apiKeyLast4,
+        authMode,
+        ip,
+        userAgent,
+        requestId,
+      },
+      requestSecrets,
+    );
   }
 
   context.setAuth({

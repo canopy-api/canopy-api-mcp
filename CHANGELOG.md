@@ -8,13 +8,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
-- Structured caller metadata (`apiKeyLast4`, `authMode`, `ip`, `userAgent`, `mcpMethod`, `tool`, `requestId`) on every `canopy_api` log line, plus `requestId` on `tool_call` logs, carried per request through `authInfo.extra`.
-- Internal tracing headers (`CANOPY-INTERNAL-SECRET`, `CANOPY-CLIENT-IP`, `CANOPY-CLIENT-SOURCE: mcp`, `CANOPY-REQUEST-ID`) on outbound calls to `rest.canopyapi.co` when the `CANOPY_INTERNAL_SECRET` Worker secret is configured; omitted when unset, and never copied from incoming client headers.
-- Structured `mcp_request_canceled` log lines on `request.signal` abort (with `enable_request_signal` enabled in `wrangler.jsonc`) recording `httpMethod`, `mcpMethod`, `tool`, `userAgent`, `ms`, and `requestId`.
+- Per-request caller metadata (`apiKeyLast4`, `authMode`, `ip`, `userAgent`, `mcpMethod`, `tool`, and `requestId`) on Canopy API call logs and tool call logs to link failed calls to customer keys and downstream REST/GraphQL logs.
+- Optional internal tracing headers (`CANOPY-INTERNAL-SECRET`, `CANOPY-CLIENT-IP`, `CANOPY-CLIENT-SOURCE: mcp`, `CANOPY-REQUEST-ID`) on outbound Canopy REST requests when `CANOPY_INTERNAL_SECRET` is configured.
+- Structured cancellation logs (`mcp_request_canceled`) when a client aborts an in-flight MCP request or stream.
 
 ### Changed
 
-- `canopy_api` logs now route 5xx responses and fetch/parse errors to `console.error`, 4xx responses to `console.warn`, and 2xx responses to `console.log`, and strip the request's API key, internal secrets, and JWTs from logged error bodies and messages without changing tool responses.
+- Canopy API call logs now use `console.error` for 5xx responses and network/parse errors, `console.warn` for 4xx responses, and `console.log` for successes, and redact API keys, OAuth JWTs, and Worker secrets from logged fields without changing tool responses.
 
 ## [3.3.0] - 2026-12-23
 
