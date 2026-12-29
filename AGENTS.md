@@ -24,12 +24,14 @@ MCP server providing Amazon product data through the Canopy API. Built with [xmc
 - **scripts/build-widgets.mjs** — esbuild-bundles each widget into a self-contained HTML document and emits it as a string module in `src/widgets/` (gitignored) for the resource files to import.
 - **src/resources/(ui)/widget/** — one xmcp resource per widget, served as `ui://widget/<name>.html` with mimeType `text/html;profile=mcp-app`. Handlers return a full `ReadResourceResult` via `widgetResourceResult(...)` — a bare string return would drop the mimeType and CSP `_meta`.
 - **src/lib/widget-meta.ts** — `_meta` builders. Tools use the flat `"ui/resourceUri"` key + `"openai/outputTemplate"` alias. Never use xmcp's nested `_meta.ui` object on tools: it triggers xmcp's built-in widget mode, which auto-registers a `ui://app/<tool>.html` resource backed by the tool handler itself (reading it would call Canopy without an API key and throw). Also lists the Amazon image CDNs allowed by the widget CSP.
-- **worker-entry.ts** — wrapper around the generated `worker.js` (wrangler `main`). Serves `/.well-known/oauth-protected-resource[/mcp]` and stashes Worker env on `globalThis` for the middleware (xmcp's CF runtime 404s unknown paths and never passes env to middleware).
-- **src/middleware.ts** — `WebMiddleware` handling both auth modes: header API keys, and Supabase OAuth bearer JWTs (verified against JWKS, mapped to the user's `api_key`). Stores the resolved key via `context.setAuth({ token })`. Returns 401 with a `WWW-Authenticate` discovery header if no/invalid credentials.
+- **worker-entry.ts** — wrapper around the generated `worker.js` (wrangler `main`). Serves `/.well-known/oauth-protected-resource[/mcp]` and stashes Worker env on `globalThis` for the middleware and API client (xmcp's CF runtime 404s unknown paths and never passes env to middleware).
+- **src/middleware.ts** — `WebMiddleware` handling both auth modes: header API keys, and Supabase OAuth bearer JWTs (verified against JWKS, mapped to the user's `api_key`). Stores the resolved key and per-request logging/tracing metadata (`authMode`, `ip`, `userAgent`, `mcpMethod`, `tool`, `requestId` from `cf-ray` or UUID) via `context.setAuth({ token, extra })` — never via globals, since concurrent requests share the isolate. Also logs `tool_call` (with `apiKeyLast4`, `authMode`, `ip`, `userAgent`, `requestId`) and (on `request.signal` abort, enabled via `enable_request_signal` in `wrangler.jsonc`) `mcp_request_canceled`, redacting credentials and secrets from every logged field. Returns 401 with a `WWW-Authenticate` discovery header if no/invalid credentials.
+- **src/lib/worker-env.ts** — `getWorkerEnv()` helper reading the Worker env bindings stashed by `worker-entry.ts`.
+- **src/lib/request-context.ts** — per-request context, trimmed secret reading, and structured log redaction helpers (`resolveRequestId`, `getApiKeyLast4`, `readEnvSecret`, `redactSecrets`, `logStructured`, `getRequestContext`).
 - **src/lib/supabase-auth.ts** — JWT detection/verification (jose), `sub` → `api_key` lookup via Supabase REST (service role key, 5-min in-isolate cache).
 - **src/lib/oauth-metadata.ts** — protected-resource metadata + `WWW-Authenticate` helper.
 - **src/lib/api-key.ts** — `getApiKey(extra)` helper that reads `extra.authInfo.token` inside tool handlers.
-- **src/api-client.ts** — type-safe Canopy REST client (uses generated `paths` types). Strips null object properties from every response (GraphQL returns explicit nulls for unavailable fields like `rating`; strict MCP hosts reject them against the declared `outputSchema`).
+- **src/api-client.ts** — type-safe Canopy REST client (uses generated `paths` types). Strips null object properties from every response (GraphQL returns explicit nulls for unavailable fields like `rating`; strict MCP hosts reject them against the declared `outputSchema`). Logs structured `canopy_api` events with caller fields (`apiKeyLast4`, `authMode`, `ip`, `userAgent`, `mcpMethod`, `tool`, `requestId`) at `console.error` (5xx / fetch errors), `console.warn` (4xx), or `console.log` (2xx) with secret redaction, and forwards internal tracing headers (`CANOPY-INTERNAL-SECRET`, `CANOPY-CLIENT-IP`, `CANOPY-CLIENT-SOURCE: mcp`, `CANOPY-REQUEST-ID`) when `CANOPY_INTERNAL_SECRET` is set.
 - **src/types/api.d.ts** — auto-generated from the Canopy OpenAPI spec.
 - **xmcp.config.ts** — endpoint (`/mcp`), CORS, paths.
 - **wrangler.jsonc** — Cloudflare Workers config (custom domain `mcp.canopyapi.co` in `production` env).
@@ -61,7 +63,7 @@ Five tools render widgets in hosts that support MCP Apps / ChatGPT Apps UI: `get
 
 1. Create `src/tools/<tool-name>.ts` exporting `schema`, `metadata: ToolMetadata`, and a default async function.
 2. The handler signature is `(params: InferSchema<typeof schema>, extra: ToolExtraArguments)`.
-3. Call `getApiKey(extra)` to get the request's API key, pass it to `createApiClient(...)`, then call the corresponding API method.
+3. Call `getApiKey(extra)` and `getRequestContext(extra, metadata.name)` to get the request's API key and per-request logging/tracing context, pass them to `createApiClient(...)`, then call the corresponding API method.
 4. Return `{ content: [{ type: "text", text: ... }], structuredContent: data }`.
 
 ## Authentication
@@ -75,7 +77,7 @@ Either way the resolved Canopy key lands on `authInfo.token`, so `getApiKey(extr
 
 401 responses carry `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource"` so MCP clients can discover the OAuth flow (Supabase is the authorization server; consent lives at canopyapi.co — nothing in this repo).
 
-Secrets: `SUPABASE_SERVICE_ROLE_KEY` via `wrangler secret put` (and `--env production`); locally in `.dev.vars` (gitignored, see `.dev.vars.example`).
+Secrets: `SUPABASE_SERVICE_ROLE_KEY` and `CANOPY_INTERNAL_SECRET` via `wrangler secret put` (and `--env production`); locally in `.dev.vars` (gitignored, see `.dev.vars.example`). `CANOPY_INTERNAL_SECRET` must match the Canopy REST and GraphQL workers; when unset, outbound REST requests omit all four internal tracing headers (`CANOPY-INTERNAL-SECRET`, `CANOPY-CLIENT-IP`, `CANOPY-CLIENT-SOURCE`, `CANOPY-REQUEST-ID`) and keep working.
 
 ## CORS
 
@@ -100,7 +102,7 @@ CORS is configured in `xmcp.config.ts` under `http.cors`:
 
 `npm run check:states` model-checks the widget lifecycle: `widgets/lifecycle.model.ts` imports the real `transition()` from `widgets/lifecycle.ts` and explores every host event ordering with the [`tla`](https://github.com/aidenybai/tla-ts) checker (run through `npx`; don't add it as a dependency, it replaces the project's `tsc`). Rerun it after any change to `transition()`, a new lifecycle event or state, a change in how `bridge.ts` maps host messages to events, or a host that can send something new. Exit 0 means every property holds and every probe is reachable.
 
-`test/widget-bridge.test.mjs` unit-tests the widget host bridge (`widgets/bridge.ts`) against a stubbed iframe environment: a fake parent frame records what the widget posts and replays host messages to it. `test/widget-format.test.mjs` covers the locale-aware number helpers in `widgets/format.ts`.
+`test/widget-bridge.test.mjs` unit-tests the widget host bridge (`widgets/bridge.ts`) against a stubbed iframe environment: a fake parent frame records what the widget posts and replays host messages to it. `test/widget-format.test.mjs` covers the locale-aware number helpers in `widgets/format.ts`. `test/logging.test.mjs` covers `canopy_api` caller fields and log levels, `mcp_request_canceled` logging, secret redaction, internal header forwarding (and ignoring spoofed client headers), and per-request concurrency isolation in the built Worker.
 
 For interactive testing:
 

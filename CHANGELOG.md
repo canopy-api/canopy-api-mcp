@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Per-request caller metadata (`apiKeyLast4`, `authMode`, `ip`, `userAgent`, `mcpMethod`, `tool`, and `requestId`) on Canopy API call logs and tool call logs to link failed calls to customer keys and downstream REST/GraphQL logs.
+- Optional internal tracing headers (`CANOPY-INTERNAL-SECRET`, `CANOPY-CLIENT-IP`, `CANOPY-CLIENT-SOURCE: mcp`, `CANOPY-REQUEST-ID`) on outbound Canopy REST requests when `CANOPY_INTERNAL_SECRET` is configured.
+- Structured cancellation logs (`mcp_request_canceled`) when a client aborts an in-flight MCP request or stream.
+
+### Changed
+
+- Canopy API call logs now use `console.error` for 5xx responses and network/parse errors, `console.warn` for 4xx responses, and `console.log` for successes, and redact API keys, OAuth JWTs, and Worker secrets from logged fields without changing tool responses.
+
 ## [3.3.0] - 2026-12-23
 
 ### Added

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { type InferSchema, type ToolMetadata, type ToolExtraArguments } from "xmcp";
 import { createApiClient } from "../api-client";
 import { getApiKey } from "../lib/api-key";
+import { getRequestContext } from "../lib/request-context";
 import { domainParam } from "../lib/domains";
 import { widgetToolMeta } from "../lib/widget-meta";
 
@@ -36,7 +37,7 @@ export const metadata: ToolMetadata = {
 };
 
 export default async function getAmazonDeals(params: InferSchema<typeof schema>, extra: ToolExtraArguments) {
-  const client = createApiClient(getApiKey(extra));
+  const client = createApiClient(getApiKey(extra), getRequestContext(extra, metadata.name));
   const data = await client.getAmazonDeals(params);
   return {
     content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],

@@ -9,6 +9,7 @@ import { handleOpenAiVerification } from "./src/lib/openai-verification";
 
 interface Env {
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  CANOPY_INTERNAL_SECRET?: string;
 }
 
 export default {
